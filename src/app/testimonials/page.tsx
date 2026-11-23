@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import MarketingHeader from "@/components/marketing-header";
+
+export const metadata: Metadata = {
+  title: "Testimonials",
+};
 
 export default function TestimonialsPage() {
   return (
