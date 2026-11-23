@@ -1,12 +1,21 @@
+import type { Metadata } from "next";
 import MarketingHeader from "@/components/marketing-header";
 import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "Pricing",
+};
 
 export default function PricingPage() {
   return (
     <div>
       <MarketingHeader />
       <main
-        style={{ maxWidth: "800px", margin: "0 auto", padding: "var(--space-8) var(--space-4)" }}
+        style={{
+          maxWidth: "800px",
+          margin: "0 auto",
+          padding: "var(--space-8) var(--space-4)",
+        }}
       >
         <p
           style={{

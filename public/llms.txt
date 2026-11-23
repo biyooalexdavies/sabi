@@ -1,0 +1,23 @@
+# Sabi
+
+> AI study companion for Nigerian undergraduate students.
+
+Sabi is designed specifically for Nigerian undergraduate university students. It provides clear course explanations, concept simplifications, and guided research with checked APA 7th edition references.
+
+## Key Principles & Features
+- Verified Publications & Checked Sources: Every factual answer is verified against scholarly indexes or working web pages with APA citations.
+- Explain at My Level: Rewrites explanations as simpler or more detailed based on the student's level (100L to 600L).
+- Academic Integrity: Outlines, explains concepts, and provides model paragraphs (maximum 120 words), but refuses to write full assignments or participate in exam malpractice.
+- Low-Data Accessibility: Optimized for low bandwidth with 300 KB or less initial payload, system fonts, and text-first operation.
+- Daily Energy Refill: Fair daily allowance for coursework questions.
+
+## Main Pages
+- [Homepage](https://sabi.ng/): Overview and start studying.
+- [About](https://sabi.ng/about): Mission, background, Nigerian curriculum focus, and academic integrity commitments.
+- [Pricing](https://sabi.ng/pricing): Free daily Energy details and upcoming Sabi Plus information.
+- [FAQ](https://sabi.ng/faq): Frequently asked questions about Sabi, Energy, and citations.
+- [Testimonials](https://sabi.ng/testimonials): Student experiences from Nigerian universities.
+- [Log in](https://sabi.ng/login): Student sign-in.
+- [Sign up](https://sabi.ng/signup): Student registration with age band check.
+- [Dashboard](https://sabi.ng/dashboard): Student chat study workspace.
+

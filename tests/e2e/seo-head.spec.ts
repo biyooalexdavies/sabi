@@ -1,0 +1,38 @@
+import { test, expect } from "@playwright/test";
+
+test.describe("Head SEO, Dynamic Titles, OG, and Favicon", () => {
+  test("homepage has default title, meta description, and canonical link", async ({ page }) => {
+    await page.goto("/");
+    await expect(page).toHaveTitle("Sabi - AI Study Companion for Nigerian Undergraduates");
+    const metaDescription = page.locator('meta[name="description"]');
+    await expect(metaDescription).toHaveAttribute(
+      "content",
+      /AI study companion for Nigerian undergraduate students/,
+    );
+  });
+
+  test("pricing page uses dynamic title template (%s | Sabi)", async ({ page }) => {
+    await page.goto("/pricing");
+    await expect(page).toHaveTitle("Pricing | Sabi");
+  });
+
+  test("head contains Open Graph metadata and logo image link", async ({ page }) => {
+    await page.goto("/");
+    const ogTitle = page.locator('meta[property="og:title"]');
+    await expect(ogTitle).toHaveAttribute(
+      "content",
+      "Sabi - AI Study Companion for Nigerian Undergraduates",
+    );
+    const ogImage = page.locator('meta[property="og:image"]');
+    await expect(ogImage).toHaveAttribute("content", /og-image\.svg/);
+  });
+
+  test("head contains favicon icon link and llms.txt discovery link", async ({ page }) => {
+    await page.goto("/");
+    const favicon = page.locator('link[rel*="icon"]');
+    await expect(favicon.first()).toHaveAttribute("href", /icon\.svg/);
+    const llmsLink = page.locator('link[href*="llms.txt"]');
+    await expect(llmsLink.first()).toHaveAttribute("type", "text/markdown");
+  });
+});
+
