@@ -1,0 +1,125 @@
+.shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--color-bg);
+  position: relative;
+}
+
+.mobileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-height);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width-thin) solid var(--color-border);
+  background-color: var(--color-bg);
+  width: 100%;
+}
+
+.sidebar {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 260px;
+  border-right: var(--border-width-thin) solid var(--color-border);
+  background-color: var(--color-bg);
+  padding: var(--space-4);
+  z-index: 20;
+}
+
+.sidebarOpen {
+  display: flex;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 280px;
+  box-shadow: 2px 0 0 var(--color-border);
+}
+
+.sidebarTop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sidebarBrand {
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.newChatBtn {
+  width: 100%;
+}
+
+.emptyChats {
+  padding: var(--space-4) 0;
+  font-size: var(--font-size-sm);
+  border-top: var(--border-width-thin) solid var(--color-border);
+}
+
+.sidebarBottom {
+  border-top: var(--border-width-thin) solid var(--color-border);
+  padding-top: var(--space-4);
+}
+
+.mainArea {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.chatContent {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.emptyStateMessage {
+  text-align: center;
+  max-width: 400px;
+}
+
+.inputBar {
+  padding: var(--space-4);
+  border-top: var(--border-width-thin) solid var(--color-border);
+  background-color: var(--color-bg);
+}
+
+.inputForm {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.chatInput {
+  flex: 1;
+  min-height: var(--min-tap-target);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width-thin) solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+@media (min-width: 768px) {
+  .mobileHeader {
+    display: none;
+  }
+
+  .sidebar {
+    display: flex;
+    position: static;
+    box-shadow: none;
+  }
+}
