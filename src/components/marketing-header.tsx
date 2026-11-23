@@ -4,14 +4,44 @@ import Link from "next/link";
 import { useState } from "react";
 import styles from "./marketing-header.module.css";
 
-export default function MarketingHeader() {
+export type MarketingView = "hero" | "pricing" | "testimonials" | "about" | "faq";
+
+interface MarketingHeaderProps {
+  onSelectView?: (view: MarketingView) => void;
+}
+
+export default function MarketingHeader({ onSelectView }: MarketingHeaderProps) {
   const [isOpen, setIsOpen] = useState(false);
+
+  const handleSelect = (view: MarketingView) => {
+    setIsOpen(false);
+    onSelectView?.(view);
+  };
 
   return (
     <header className={styles.header}>
-      <Link href="/" className={styles.brand} aria-label="Sabi Home">
-        Sabi
-      </Link>
+      {onSelectView ? (
+        <button
+          type="button"
+          onClick={() => handleSelect("hero")}
+          className={styles.brand}
+          style={{
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: "inherit",
+            font: "inherit",
+            padding: 0,
+          }}
+          aria-label="Sabi Home"
+        >
+          Sabi
+        </button>
+      ) : (
+        <Link href="/" className={styles.brand} aria-label="Sabi Home">
+          Sabi
+        </Link>
+      )}
 
       <button
         type="button"
@@ -30,18 +60,70 @@ export default function MarketingHeader() {
         aria-label="Marketing navigation"
       >
         <div className={styles.navLinks}>
-          <Link href="/pricing" className={styles.navLink} onClick={() => setIsOpen(false)}>
+          <button
+            type="button"
+            className={styles.navLink}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              font: "inherit",
+              padding: 0,
+              textAlign: "left",
+            }}
+            onClick={() => handleSelect("pricing")}
+          >
             Pricing
-          </Link>
-          <Link href="/testimonials" className={styles.navLink} onClick={() => setIsOpen(false)}>
+          </button>
+          <button
+            type="button"
+            className={styles.navLink}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              font: "inherit",
+              padding: 0,
+              textAlign: "left",
+            }}
+            onClick={() => handleSelect("testimonials")}
+          >
             Testimonials
-          </Link>
-          <Link href="/about" className={styles.navLink} onClick={() => setIsOpen(false)}>
+          </button>
+          <button
+            type="button"
+            className={styles.navLink}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              font: "inherit",
+              padding: 0,
+              textAlign: "left",
+            }}
+            onClick={() => handleSelect("about")}
+          >
             About
-          </Link>
-          <Link href="/faq" className={styles.navLink} onClick={() => setIsOpen(false)}>
+          </button>
+          <button
+            type="button"
+            className={styles.navLink}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              font: "inherit",
+              padding: 0,
+              textAlign: "left",
+            }}
+            onClick={() => handleSelect("faq")}
+          >
             FAQ
-          </Link>
+          </button>
         </div>
 
         <div className={styles.navActions}>

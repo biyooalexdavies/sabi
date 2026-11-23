@@ -11,12 +11,8 @@ test.describe("Head SEO, Dynamic Titles, OG, and Favicon", () => {
     );
   });
 
-  test("routes use dynamic title template (%s | Sabi) based on visited page", async ({ page }) => {
+  test("auth and dashboard routes use dynamic title template (%s | Sabi)", async ({ page }) => {
     const pages = [
-      { path: "/pricing", expected: "Pricing | Sabi" },
-      { path: "/about", expected: "About | Sabi" },
-      { path: "/faq", expected: "FAQ | Sabi" },
-      { path: "/testimonials", expected: "Testimonials | Sabi" },
       { path: "/login", expected: "Log In | Sabi" },
       { path: "/signup", expected: "Sign Up | Sabi" },
       { path: "/forgot-password", expected: "Forgot Password | Sabi" },

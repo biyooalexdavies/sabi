@@ -3,13 +3,13 @@ import { test, expect } from "@playwright/test";
 test.describe("Marketing Homepage", () => {
   test("header renders with wordmark, nav links, and auth buttons", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "Sabi Home" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Pricing", includeHidden: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "Sabi Home" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pricing", includeHidden: true })).toBeAttached();
     await expect(
-      page.getByRole("link", { name: "Testimonials", includeHidden: true }),
+      page.getByRole("button", { name: "Testimonials", includeHidden: true }),
     ).toBeAttached();
-    await expect(page.getByRole("link", { name: "About", includeHidden: true })).toBeAttached();
-    await expect(page.getByRole("link", { name: "FAQ", includeHidden: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "About", includeHidden: true })).toBeAttached();
+    await expect(page.getByRole("button", { name: "FAQ", includeHidden: true })).toBeAttached();
     await expect(page.getByRole("link", { name: "Login", includeHidden: true })).toBeAttached();
     await expect(page.getByRole("link", { name: "Sign up", includeHidden: true })).toBeAttached();
   });

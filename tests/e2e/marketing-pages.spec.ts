@@ -1,33 +1,56 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-test.describe("Marketing Static Pages", () => {
-  test("pricing page renders with header, placeholder, and no invented prices", async ({
+async function openNavIfMobile(page: Page) {
+  const menuBtn = page.getByRole("button", { name: "Toggle navigation menu" });
+  if (await menuBtn.isVisible()) {
+    await menuBtn.click();
+  }
+}
+
+test.describe("Marketing Conditional Views on Home Page", () => {
+  test("pricing view renders conditionally on root page when clicking pricing link", async ({
     page,
   }) => {
-    await page.goto("/pricing");
+    await page.goto("/");
+    await openNavIfMobile(page);
+    await page.getByRole("button", { name: "Pricing" }).click();
+    expect(new URL(page.url()).pathname).toBe("/");
     await expect(page.getByRole("heading", { name: "Pricing" })).toBeVisible();
     await expect(page.getByText("[Placeholder: owner to supply]")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Sabi Home" })).toBeVisible();
+    await expect(page).toHaveTitle("Pricing | Sabi");
   });
 
-  test("testimonials page renders with header and placeholder", async ({ page }) => {
-    await page.goto("/testimonials");
+  test("testimonials view renders conditionally on root page when clicking testimonials link", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await openNavIfMobile(page);
+    await page.getByRole("button", { name: "Testimonials" }).click();
+    expect(new URL(page.url()).pathname).toBe("/");
     await expect(page.getByRole("heading", { name: "Testimonials" })).toBeVisible();
     await expect(page.getByText("[Placeholder: owner to supply]")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Sabi Home" })).toBeVisible();
+    await expect(page).toHaveTitle("Testimonials | Sabi");
   });
 
-  test("about page renders with header and placeholder", async ({ page }) => {
-    await page.goto("/about");
+  test("about view renders conditionally on root page when clicking about link", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await openNavIfMobile(page);
+    await page.getByRole("button", { name: "About" }).click();
+    expect(new URL(page.url()).pathname).toBe("/");
     await expect(page.getByRole("heading", { name: "About Sabi" })).toBeVisible();
     await expect(page.getByText("[Placeholder: owner to supply]")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Sabi Home" })).toBeVisible();
+    await expect(page).toHaveTitle("About | Sabi");
   });
 
-  test("faq page renders with header and placeholder", async ({ page }) => {
-    await page.goto("/faq");
+  test("faq view renders conditionally on root page when clicking faq link", async ({ page }) => {
+    await page.goto("/");
+    await openNavIfMobile(page);
+    await page.getByRole("button", { name: "FAQ" }).click();
+    expect(new URL(page.url()).pathname).toBe("/");
     await expect(page.getByRole("heading", { name: "Frequently Asked Questions" })).toBeVisible();
     await expect(page.getByText("[Placeholder: owner to supply]")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Sabi Home" })).toBeVisible();
+    await expect(page).toHaveTitle("FAQ | Sabi");
   });
 });
