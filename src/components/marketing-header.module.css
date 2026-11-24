@@ -1,9 +1,9 @@
 .header {
-  height: var(--header-height);
+  min-height: var(--header-height);
+  padding: var(--header-padding-y, var(--space-3)) var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-4);
   background-color: var(--color-bg);
   position: relative;
   z-index: 10;
@@ -34,7 +34,7 @@
 .nav {
   display: none;
   position: absolute;
-  top: var(--header-height);
+  top: 100%;
   left: 0;
   right: 0;
   background-color: var(--color-bg);

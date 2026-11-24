@@ -48,6 +48,7 @@
   /* Layout and Target Sizes (PRD Q7: >= 44px min tap target) */
   --min-tap-target: 44px;
   --header-height: 64px;
+  --header-padding-y: 12px;
   --border-width-thin: 1px;
   --border-width-thick: 2px;
 
