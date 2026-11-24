@@ -1,22 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import MarketingHeader, { type MarketingView } from "@/components/marketing-header";
 import styles from "./page.module.css";
 
+const VIEW_TITLES: Record<MarketingView, string> = {
+  hero: "Sabi - AI Study Companion for Nigerian Undergraduates",
+  pricing: "Pricing | Sabi",
+  testimonials: "Testimonials | Sabi",
+  about: "About | Sabi",
+  faq: "FAQ | Sabi",
+};
+
 export default function HomePage() {
   const [activeView, setActiveView] = useState<MarketingView>("hero");
 
+  useEffect(() => {
+    document.title = VIEW_TITLES[activeView];
+  }, [activeView]);
+
   return (
     <div className={styles.container}>
-      {activeView === "hero" && (
-        <title>Sabi - AI Study Companion for Nigerian Undergraduates</title>
-      )}
-      {activeView === "pricing" && <title>Pricing | Sabi</title>}
-      {activeView === "testimonials" && <title>Testimonials | Sabi</title>}
-      {activeView === "about" && <title>About | Sabi</title>}
-      {activeView === "faq" && <title>FAQ | Sabi</title>}
+      <title>{VIEW_TITLES[activeView]}</title>
 
       <MarketingHeader onSelectView={setActiveView} />
 

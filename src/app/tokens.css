@@ -50,4 +50,7 @@
   --header-height: 64px;
   --border-width-thin: 1px;
   --border-width-thick: 2px;
+
+  /* Transitions */
+  --transition-nav-hover: 400ms;
 }

@@ -60,68 +60,20 @@ export default function MarketingHeader({ onSelectView }: MarketingHeaderProps) 
         aria-label="Marketing navigation"
       >
         <div className={styles.navLinks}>
-          <button
-            type="button"
-            className={styles.navLink}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-              padding: 0,
-              textAlign: "left",
-            }}
-            onClick={() => handleSelect("pricing")}
-          >
+          <button type="button" className={styles.navLink} onClick={() => handleSelect("pricing")}>
             Pricing
           </button>
           <button
             type="button"
             className={styles.navLink}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-              padding: 0,
-              textAlign: "left",
-            }}
             onClick={() => handleSelect("testimonials")}
           >
             Testimonials
           </button>
-          <button
-            type="button"
-            className={styles.navLink}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-              padding: 0,
-              textAlign: "left",
-            }}
-            onClick={() => handleSelect("about")}
-          >
+          <button type="button" className={styles.navLink} onClick={() => handleSelect("about")}>
             About
           </button>
-          <button
-            type="button"
-            className={styles.navLink}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-              padding: 0,
-              textAlign: "left",
-            }}
-            onClick={() => handleSelect("faq")}
-          >
+          <button type="button" className={styles.navLink} onClick={() => handleSelect("faq")}>
             FAQ
           </button>
         </div>

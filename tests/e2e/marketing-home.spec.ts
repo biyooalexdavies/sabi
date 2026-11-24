@@ -30,4 +30,13 @@ test.describe("Marketing Homepage", () => {
     await expect(page.getByRole("navigation", { name: "Marketing navigation" })).toBeVisible();
     await menuBtn.click();
   });
+
+  test("navigation links have 400ms transition on hover", async ({ page }) => {
+    await page.goto("/");
+    const navLink = page.getByRole("button", { name: "Pricing", includeHidden: true }).first();
+    const transitionDuration = await navLink.evaluate((el) => {
+      return window.getComputedStyle(el).transitionDuration;
+    });
+    expect(transitionDuration).toBe("0.4s");
+  });
 });
