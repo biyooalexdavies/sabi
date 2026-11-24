@@ -7,10 +7,11 @@ import styles from "./marketing-header.module.css";
 export type MarketingView = "hero" | "pricing" | "testimonials" | "about" | "faq";
 
 interface MarketingHeaderProps {
+  activeView?: MarketingView;
   onSelectView?: (view: MarketingView) => void;
 }
 
-export default function MarketingHeader({ onSelectView }: MarketingHeaderProps) {
+export default function MarketingHeader({ activeView, onSelectView }: MarketingHeaderProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   const handleSelect = (view: MarketingView) => {
@@ -60,20 +61,32 @@ export default function MarketingHeader({ onSelectView }: MarketingHeaderProps) 
         aria-label="Marketing navigation"
       >
         <div className={styles.navLinks}>
-          <button type="button" className={styles.navLink} onClick={() => handleSelect("pricing")}>
+          <button
+            type="button"
+            className={`${styles.navLink} ${activeView === "pricing" ? styles.navLinkActive : ""}`}
+            onClick={() => handleSelect("pricing")}
+          >
             Pricing
           </button>
           <button
             type="button"
-            className={styles.navLink}
+            className={`${styles.navLink} ${activeView === "testimonials" ? styles.navLinkActive : ""}`}
             onClick={() => handleSelect("testimonials")}
           >
             Testimonials
           </button>
-          <button type="button" className={styles.navLink} onClick={() => handleSelect("about")}>
+          <button
+            type="button"
+            className={`${styles.navLink} ${activeView === "about" ? styles.navLinkActive : ""}`}
+            onClick={() => handleSelect("about")}
+          >
             About
           </button>
-          <button type="button" className={styles.navLink} onClick={() => handleSelect("faq")}>
+          <button
+            type="button"
+            className={`${styles.navLink} ${activeView === "faq" ? styles.navLinkActive : ""}`}
+            onClick={() => handleSelect("faq")}
+          >
             FAQ
           </button>
         </div>

@@ -24,7 +24,7 @@ export default function HomePage() {
     <div className={styles.container}>
       <title>{VIEW_TITLES[activeView]}</title>
 
-      <MarketingHeader onSelectView={setActiveView} />
+      <MarketingHeader activeView={activeView} onSelectView={setActiveView} />
 
       {activeView === "hero" && (
         <main className={styles.hero}>
