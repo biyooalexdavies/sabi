@@ -31,12 +31,23 @@ test.describe("Marketing Homepage", () => {
     await menuBtn.click();
   });
 
-  test("navigation links have 400ms transition on hover", async ({ page }) => {
+  test("navigation links have 400ms transition and invert colors without underline on hover", async ({
+    page,
+  }) => {
     await page.goto("/");
-    const navLink = page.getByRole("button", { name: "Pricing", includeHidden: true }).first();
+    const menuBtn = page.getByRole("button", { name: "Toggle navigation menu" });
+    if (await menuBtn.isVisible()) {
+      await menuBtn.click();
+    }
+    const navLink = page.getByRole("button", { name: "Pricing" });
     const transitionDuration = await navLink.evaluate((el) => {
       return window.getComputedStyle(el).transitionDuration;
     });
     expect(transitionDuration).toBe("0.4s");
+
+    await navLink.hover();
+    await expect(navLink).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect(navLink).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(navLink).toHaveCSS("text-decoration-line", "none");
   });
 });

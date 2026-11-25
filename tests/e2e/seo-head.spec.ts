@@ -20,7 +20,7 @@ test.describe("Head SEO, Dynamic Titles, OG, and Favicon", () => {
       { path: "/dashboard", expected: "Dashboard | Sabi" },
     ];
     for (const item of pages) {
-      await page.goto(item.path);
+      await page.goto(item.path, { waitUntil: "domcontentloaded" });
       await expect(page).toHaveTitle(item.expected);
     }
   });
