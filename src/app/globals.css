@@ -15,6 +15,7 @@ body {
   font-family: var(--font-family-system);
   font-size: var(--font-size-base);
   line-height: var(--line-height-normal);
+  letter-spacing: var(--letter-spacing-base);
   min-height: 100%;
 }
 
@@ -34,6 +35,7 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
 }
 
 :focus-visible {

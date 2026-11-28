@@ -35,6 +35,16 @@ test.describe("Marketing Homepage", () => {
 
     const heroHeading = page.getByRole("heading", { name: "Sabi", exact: true });
     await expect(heroHeading).toHaveCSS("text-align", "center");
+
+    const bodyStyle = await page.evaluate(() => {
+      const style = window.getComputedStyle(document.body);
+      return {
+        fontFamily: style.fontFamily,
+        letterSpacing: parseFloat(style.letterSpacing),
+      };
+    });
+    expect(bodyStyle.fontFamily).toContain("Google Sans");
+    expect(bodyStyle.letterSpacing).toBeLessThan(-0.35);
   });
 
   test("mobile menu button toggles navigation menu", async ({ page }) => {
