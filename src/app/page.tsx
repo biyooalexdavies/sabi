@@ -34,7 +34,7 @@ export default function HomePage() {
             <h1 className={styles.title}>Sabi</h1>
             <p className={styles.description}>AI study companion for Nigerian undergraduates.</p>
             <div className={styles.ctaGroup}>
-              <Link href="/signup" className="button-primary">
+              <Link href="/auth" className="button-primary">
                 Get Started
               </Link>
             </div>
@@ -81,7 +81,7 @@ export default function HomePage() {
               <p style={{ marginBottom: "var(--space-4)" }}>
                 Daily Energy refill for undergraduate coursework and study support.
               </p>
-              <Link href="/signup" className="button-primary">
+              <Link href="/auth" className="button-primary">
                 Get started for free
               </Link>
             </div>

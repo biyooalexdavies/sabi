@@ -40,7 +40,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className={styles.sidebarBottom}>
-          <Link href="/login" className="button-secondary" style={{ width: "100%" }}>
+          <Link href="/auth" className="button-secondary" style={{ width: "100%" }}>
             Log out
           </Link>
         </div>

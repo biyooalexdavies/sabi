@@ -15,10 +15,7 @@ test.describe("Head SEO, Dynamic Titles, OG, and Favicon", () => {
     page,
   }) => {
     const pages = [
-      { path: "/login", expected: "Log In | Sabi" },
-      { path: "/signup", expected: "Sign Up | Sabi" },
-      { path: "/forgot-password", expected: "Forgot Password | Sabi" },
-      { path: "/reset-password", expected: "Reset Password | Sabi" },
+      { path: "/auth", expected: "Sign Up | Sabi" },
       { path: "/dashboard", expected: "Dashboard | Sabi" },
       { path: "/privacy", expected: "Privacy Policy | Sabi" },
       { path: "/terms", expected: "Terms of Service | Sabi" },
