@@ -92,11 +92,8 @@ export default function MarketingHeader({ activeView, onSelectView }: MarketingH
         </div>
 
         <div className={styles.navActions}>
-          <Link href="/login" className="button-secondary" onClick={() => setIsOpen(false)}>
-            Login
-          </Link>
           <Link href="/signup" className="button-primary" onClick={() => setIsOpen(false)}>
-            Sign up
+            Get Started
           </Link>
         </div>
       </nav>

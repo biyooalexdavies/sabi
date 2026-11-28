@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("Marketing Homepage", () => {
-  test("header renders with wordmark, nav links, and auth buttons", async ({ page }) => {
+  test("header renders with wordmark, nav links, and single Get Started CTA button", async ({
+    page,
+  }) => {
     await page.goto("/");
     await expect(page.getByRole("button", { name: "Sabi Home" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Pricing", includeHidden: true })).toBeAttached();
@@ -10,8 +12,19 @@ test.describe("Marketing Homepage", () => {
     ).toBeAttached();
     await expect(page.getByRole("button", { name: "About", includeHidden: true })).toBeAttached();
     await expect(page.getByRole("button", { name: "FAQ", includeHidden: true })).toBeAttached();
-    await expect(page.getByRole("link", { name: "Login", includeHidden: true })).toBeAttached();
-    await expect(page.getByRole("link", { name: "Sign up", includeHidden: true })).toBeAttached();
+    const headerNav = page.getByRole("navigation", {
+      name: "Marketing navigation",
+      includeHidden: true,
+    });
+    await expect(
+      headerNav.getByRole("link", { name: "Get Started", exact: true, includeHidden: true }),
+    ).toBeAttached();
+    await expect(headerNav.getByRole("link", { name: "Login", includeHidden: true })).toHaveCount(
+      0,
+    );
+    await expect(headerNav.getByRole("link", { name: "Sign up", includeHidden: true })).toHaveCount(
+      0,
+    );
   });
 
   test("fills screen height without scroll", async ({ page }) => {
