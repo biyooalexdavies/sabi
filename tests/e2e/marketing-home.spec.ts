@@ -27,23 +27,14 @@ test.describe("Marketing Homepage", () => {
     );
   });
 
-  test("fills screen height without scroll and left-aligns hero content with header brand logo", async ({
-    page,
-  }) => {
+  test("fills screen height without scroll and centers hero content", async ({ page }) => {
     await page.goto("/");
     const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
     const clientHeight = await page.evaluate(() => document.documentElement.clientHeight);
     expect(scrollHeight).toBeLessThanOrEqual(clientHeight + 1);
 
-    const brand = page.getByRole("button", { name: "Sabi Home" });
     const heroHeading = page.getByRole("heading", { name: "Sabi", exact: true });
-    await expect(heroHeading).toHaveCSS("text-align", "left");
-
-    const brandBox = await brand.boundingBox();
-    const headingBox = await heroHeading.boundingBox();
-    expect(brandBox).not.toBeNull();
-    expect(headingBox).not.toBeNull();
-    expect(headingBox?.x).toBe(brandBox?.x);
+    await expect(heroHeading).toHaveCSS("text-align", "center");
   });
 
   test("mobile menu button toggles navigation menu", async ({ page }) => {
