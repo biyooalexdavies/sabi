@@ -36,6 +36,10 @@ test.describe("Marketing Homepage", () => {
     const heroHeading = page.getByRole("heading", { name: "Sabi", exact: true });
     await expect(heroHeading).toHaveCSS("text-align", "center");
 
+    const heroDescription = page.getByText("AI study companion for Nigerian undergraduates.");
+    await expect(heroDescription).toBeVisible();
+    await expect(heroDescription).toHaveCSS("white-space", "nowrap");
+
     const bodyStyle = await page.evaluate(() => {
       const style = window.getComputedStyle(document.body);
       return {

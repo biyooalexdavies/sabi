@@ -30,10 +30,7 @@ export default function HomePage() {
         <main className={styles.hero}>
           <span className={styles.placeholder}>[Placeholder: owner to supply]</span>
           <h1 className={styles.title}>Sabi</h1>
-          <p className={styles.description}>
-            AI study companion for Nigerian undergraduate students. Course questions and guided
-            research with checked sources.
-          </p>
+          <p className={styles.description}>AI study companion for Nigerian undergraduates.</p>
           <div className={styles.ctaGroup}>
             <Link href="/signup" className="button-primary">
               Get started
