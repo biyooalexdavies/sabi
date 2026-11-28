@@ -144,21 +144,6 @@ export default function SignupPage() {
           <div
             style={{
               textAlign: "center",
-              margin: "var(--space-2) 0",
-              fontSize: "var(--font-size-sm)",
-              fontWeight: 600,
-            }}
-          >
-            or
-          </div>
-
-          <button type="button" className="button-secondary" style={{ width: "100%" }}>
-            Continue with Google
-          </button>
-
-          <div
-            style={{
-              textAlign: "center",
               marginTop: "var(--space-4)",
               fontSize: "var(--font-size-sm)",
             }}
