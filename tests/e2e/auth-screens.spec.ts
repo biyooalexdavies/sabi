@@ -11,7 +11,7 @@ test.describe("Authentication Screens", () => {
     await expect(page.getByRole("link", { name: "Sign up" })).toBeVisible();
   });
 
-  test("signup page renders inert email, age bands, and shared phone option without Google auth", async ({
+  test("signup page renders inert email and submit button without Google auth, age bands, or shared phone option", async ({
     page,
   }) => {
     await page.goto("/signup");
@@ -19,10 +19,11 @@ test.describe("Authentication Screens", () => {
     await expect(page.getByLabel("Email address")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
-    await expect(page.getByLabel("Under 16")).toBeAttached();
-    await expect(page.getByLabel("16 to 17")).toBeAttached();
-    await expect(page.getByLabel("18 and over")).toBeAttached();
-    await expect(page.getByLabel(/Shared phone/)).toBeAttached();
+    await expect(page.getByText("Age band (PRD F24)")).toHaveCount(0);
+    await expect(page.getByLabel("Under 16")).toHaveCount(0);
+    await expect(page.getByLabel("16 to 17")).toHaveCount(0);
+    await expect(page.getByLabel("18 and over")).toHaveCount(0);
+    await expect(page.getByLabel(/Shared phone/)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
   });
 
