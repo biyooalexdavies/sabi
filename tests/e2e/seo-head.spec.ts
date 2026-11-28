@@ -11,13 +11,18 @@ test.describe("Head SEO, Dynamic Titles, OG, and Favicon", () => {
     );
   });
 
-  test("auth and dashboard routes use dynamic title template (%s | Sabi)", async ({ page }) => {
+  test("auth, legal, and dashboard routes use dynamic title template (%s | Sabi)", async ({
+    page,
+  }) => {
     const pages = [
       { path: "/login", expected: "Log In | Sabi" },
       { path: "/signup", expected: "Sign Up | Sabi" },
       { path: "/forgot-password", expected: "Forgot Password | Sabi" },
       { path: "/reset-password", expected: "Reset Password | Sabi" },
       { path: "/dashboard", expected: "Dashboard | Sabi" },
+      { path: "/privacy", expected: "Privacy Policy | Sabi" },
+      { path: "/terms", expected: "Terms of Service | Sabi" },
+      { path: "/refund", expected: "Refund Policy | Sabi" },
     ];
     for (const item of pages) {
       await page.goto(item.path, { waitUntil: "domcontentloaded" });

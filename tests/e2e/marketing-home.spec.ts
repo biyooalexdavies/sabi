@@ -27,12 +27,10 @@ test.describe("Marketing Homepage", () => {
     );
   });
 
-  test("fills screen height without scroll and centers hero content", async ({ page }) => {
+  test("hero fills initial screen height, centers content, and footer renders below with legal links", async ({
+    page,
+  }) => {
     await page.goto("/");
-    const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-    const clientHeight = await page.evaluate(() => document.documentElement.clientHeight);
-    expect(scrollHeight).toBeLessThanOrEqual(clientHeight + 1);
-
     const heroHeading = page.getByRole("heading", { name: "Sabi", exact: true });
     await expect(heroHeading).toHaveCSS("text-align", "center");
 
@@ -53,6 +51,25 @@ test.describe("Marketing Homepage", () => {
     });
     expect(bodyStyle.fontFamily).toContain("Google Sans");
     expect(bodyStyle.letterSpacing).toBeLessThan(-0.35);
+
+    const footer = page.getByRole("contentinfo");
+    const footerBox = await footer.boundingBox();
+    const clientHeight = await page.evaluate(() => document.documentElement.clientHeight);
+    expect(footerBox).not.toBeNull();
+    expect(footerBox!.y).toBeGreaterThanOrEqual(clientHeight - 1);
+
+    await expect(footer.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    await expect(footer.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
+      "href",
+      "/terms",
+    );
+    await expect(footer.getByRole("link", { name: "Refund Policy" })).toHaveAttribute(
+      "href",
+      "/refund",
+    );
   });
 
   test("mobile menu button toggles navigation menu", async ({ page }) => {
