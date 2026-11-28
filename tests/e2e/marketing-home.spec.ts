@@ -40,6 +40,10 @@ test.describe("Marketing Homepage", () => {
     await expect(heroDescription).toBeVisible();
     await expect(heroDescription).toHaveCSS("white-space", "nowrap");
 
+    const heroMain = page.getByRole("main");
+    await expect(heroMain.getByRole("link", { name: "Get Started", exact: true })).toBeVisible();
+    await expect(heroMain.getByRole("button", { name: "Learn more" })).toHaveCount(0);
+
     const bodyStyle = await page.evaluate(() => {
       const style = window.getComputedStyle(document.body);
       return {

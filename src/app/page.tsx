@@ -33,21 +33,8 @@ export default function HomePage() {
           <p className={styles.description}>AI study companion for Nigerian undergraduates.</p>
           <div className={styles.ctaGroup}>
             <Link href="/signup" className="button-primary">
-              Get started
+              Get Started
             </Link>
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => setActiveView("about")}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-              }}
-            >
-              Learn more
-            </button>
           </div>
         </main>
       )}
