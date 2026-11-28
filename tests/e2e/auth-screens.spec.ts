@@ -4,7 +4,12 @@ test.describe("Authentication Screens", () => {
   test("login page renders inert email and links without Google auth", async ({ page }) => {
     await page.goto("/login");
     await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
-    await expect(page.getByLabel("Email address")).toBeVisible();
+    const emailInput = page.getByLabel("Email address");
+    await expect(emailInput).toBeVisible();
+    await emailInput.focus();
+    await expect(emailInput).toHaveCSS("outline-style", "solid");
+    await expect(emailInput).toHaveCSS("outline-width", "2px");
+    await expect(emailInput).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await expect(page.getByRole("button", { name: "Continue with Email" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Forgot password?" })).toBeVisible();

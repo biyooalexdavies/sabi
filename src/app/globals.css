@@ -38,9 +38,26 @@ select {
   letter-spacing: inherit;
 }
 
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  border: var(--border-width-thin) solid var(--color-border);
+}
+
 :focus-visible {
   outline: var(--border-width-thick) solid var(--color-focus);
   outline-offset: 2px;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  border-color: transparent !important;
+  outline: var(--border-width-thick) solid var(--color-focus);
+  outline-offset: 0;
 }
 
 .button-primary {

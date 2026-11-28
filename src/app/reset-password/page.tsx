@@ -57,7 +57,6 @@ export default function ResetPasswordPage() {
               style={{
                 minHeight: "var(--min-tap-target)",
                 padding: "var(--space-2) var(--space-3)",
-                border: "var(--border-width-thin) solid var(--color-border)",
               }}
               readOnly
             />
@@ -74,7 +73,6 @@ export default function ResetPasswordPage() {
               style={{
                 minHeight: "var(--min-tap-target)",
                 padding: "var(--space-2) var(--space-3)",
-                border: "var(--border-width-thin) solid var(--color-border)",
               }}
               readOnly
             />
