@@ -58,10 +58,8 @@ test.describe("Marketing Homepage", () => {
     expect(footerBox).not.toBeNull();
     expect(footerBox!.y).toBeGreaterThanOrEqual(clientHeight - 1);
 
-    await expect(footer.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
-      "href",
-      "/privacy",
-    );
+    const privacyLink = footer.getByRole("link", { name: "Privacy Policy" });
+    await expect(privacyLink).toHaveAttribute("href", "/privacy");
     await expect(footer.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
       "href",
       "/terms",
@@ -70,6 +68,11 @@ test.describe("Marketing Homepage", () => {
       "href",
       "/refund",
     );
+
+    await privacyLink.hover();
+    await expect(privacyLink).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(privacyLink).toHaveCSS("color", "rgb(0, 0, 0)");
+    await expect(privacyLink).toHaveCSS("opacity", "0.65");
   });
 
   test("mobile menu button toggles navigation menu", async ({ page }) => {
