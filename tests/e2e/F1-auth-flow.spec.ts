@@ -48,9 +48,13 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
 
     await page.goto("/auth");
     await page.getByRole("button", { name: "Log in" }).click();
+    const loginBtn = page.getByRole("button", { name: "Continue with Email" });
+    await expect(loginBtn).toBeDisabled();
     await page.getByLabel("Email address").fill(uniqueEmail);
+    await expect(loginBtn).toBeDisabled();
     await page.getByLabel("Password").fill("WrongPassword000!");
-    await page.getByRole("button", { name: "Continue with Email" }).click();
+    await expect(loginBtn).toBeEnabled();
+    await loginBtn.click();
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toBeVisible({ timeout: 15000 });

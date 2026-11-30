@@ -70,6 +70,7 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
       return {
         ...state,
         activeForm: action.view,
+        email: "",
         password: "",
         newPassword: "",
         confirmPassword: "",

@@ -90,15 +90,22 @@ select:focus-visible {
   text-align: center;
 }
 
-.button-primary:hover,
-.button-primary:focus-visible {
+.button-primary:not(:disabled):hover,
+.button-primary:not(:disabled):focus-visible {
   text-decoration: none;
   opacity: 0.9;
 }
 
-.button-secondary:hover,
-.button-secondary:focus-visible {
+.button-secondary:not(:disabled):hover,
+.button-secondary:not(:disabled):focus-visible {
   text-decoration: none;
   background-color: var(--color-primary-bg);
   color: var(--color-primary-text);
+}
+
+.button-primary:disabled,
+.button-secondary:disabled,
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }

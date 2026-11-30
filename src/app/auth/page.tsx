@@ -83,6 +83,7 @@ function SubmitButton(props: { label: string; disabled: boolean }) {
       className="button-primary"
       style={{ width: "100%" }}
       disabled={props.disabled}
+      aria-disabled={props.disabled}
     >
       {props.label}
     </button>
@@ -111,10 +112,13 @@ function InlineFieldValidation({ isEmail, value }: { isEmail: boolean; value: st
   );
 }
 
+const FIELD_META: Record<string, { label: string; name: string }> = {
+  "new-password": { label: "New password", name: "newPassword" },
+  "confirm-password": { label: "Confirm new password", name: "confirmPassword" },
+};
+
 function AuthField(props: {
   id: string;
-  label?: string;
-  name?: string;
   autoComplete?: string;
   autoFocus?: boolean;
   ariaDescribedBy?: string;
@@ -122,6 +126,7 @@ function AuthField(props: {
   onChange: (val: string) => void;
 }) {
   const isEmail = props.id.includes("email");
+  const meta = FIELD_META[props.id];
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (props.autoFocus) inputRef.current?.focus();
@@ -129,13 +134,13 @@ function AuthField(props: {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
       <label htmlFor={props.id} style={{ fontWeight: 600 }}>
-        {props.label ?? (isEmail ? "Email address" : "Password")}
+        {meta?.label ?? (isEmail ? "Email address" : "Password")}
       </label>
       <input
         ref={inputRef}
         id={props.id}
         type={isEmail ? "email" : "password"}
-        name={props.name ?? (isEmail ? "email" : "password")}
+        name={meta?.name ?? (isEmail ? "email" : "password")}
         autoComplete={props.autoComplete ?? (isEmail ? "email" : "new-password")}
         autoFocus={props.autoFocus}
         placeholder={isEmail ? "student@university.edu.ng" : undefined}
@@ -238,16 +243,12 @@ function ResetPasswordForm({ flow }: { flow: AuthFlowState }) {
     >
       <AuthField
         id="new-password"
-        label="New password"
-        name="newPassword"
         autoFocus
         value={flow.newPassword}
         onChange={flow.setNewPassword}
       />
       <AuthField
         id="confirm-password"
-        label="Confirm new password"
-        name="confirmPassword"
         value={flow.confirmPassword}
         onChange={flow.setConfirmPassword}
       />
@@ -262,7 +263,6 @@ function ResetPasswordForm({ flow }: { flow: AuthFlowState }) {
 export default function AuthPage() {
   const flow = useAuthFlow();
   const { activeForm, errorMsg, statusMsg } = flow;
-
   return (
     <div style={SHELL_STYLE}>
       <title>{FORM_META[activeForm].title}</title>

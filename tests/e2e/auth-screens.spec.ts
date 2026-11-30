@@ -25,7 +25,11 @@ test.describe("Single Auth Page Conditional Forms", () => {
 
     const loginSwitchBtn = page.getByRole("button", { name: "Log in" });
     await expect(loginSwitchBtn).toHaveCSS("min-height", "44px");
-    await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+    const createAccountBtn = page.getByRole("button", { name: "Create account" });
+    await expect(createAccountBtn).toBeVisible();
+    await expect(createAccountBtn).toBeDisabled();
+    await expect(createAccountBtn).toHaveCSS("cursor", "not-allowed");
+    await expect(createAccountBtn).toHaveCSS("opacity", "0.4");
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
     await expect(page.getByText("Age band (PRD F24)")).toHaveCount(0);
     await expect(page.getByLabel(/Shared phone/)).toHaveCount(0);
@@ -44,7 +48,11 @@ test.describe("Single Auth Page Conditional Forms", () => {
     const passwordInput = page.getByLabel("Password");
     await expect(passwordInput).toBeVisible();
     await expect(passwordInput).toHaveAttribute("autocomplete", "current-password");
-    await expect(page.getByRole("button", { name: "Continue with Email" })).toBeVisible();
+    const continueWithEmailBtn = page.getByRole("button", { name: "Continue with Email" });
+    await expect(continueWithEmailBtn).toBeVisible();
+    await expect(continueWithEmailBtn).toBeDisabled();
+    await expect(continueWithEmailBtn).toHaveCSS("cursor", "not-allowed");
+    await expect(continueWithEmailBtn).toHaveCSS("opacity", "0.4");
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Forgot password?" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign up" })).toBeVisible();
