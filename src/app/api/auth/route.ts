@@ -1,5 +1,20 @@
 import { NextResponse } from "next/server";
-import { signupUser, loginUser } from "@/server/auth";
+import { signupUser, loginUser, issueEmailCode } from "@/server/auth";
+
+async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
+  const issued = await issueEmailCode(rawEmail, "password_reset");
+  if (!issued.ok) {
+    return NextResponse.json({ ok: false, error: issued.error }, { status: 400 });
+  }
+  return NextResponse.json(
+    {
+      ok: true,
+      message:
+        "Password reset instructions have been sent to your email. Proceed to reset your password.",
+    },
+    { status: 200 },
+  );
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   let body: unknown;
@@ -11,11 +26,13 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: 400 },
     );
   }
-
   const payload =
     typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
   const action = payload.action;
 
+  if (action === "forgot-password") {
+    return handleForgotPassword(typeof payload.email === "string" ? payload.email : "");
+  }
   if (action !== "signup" && action !== "login") {
     return NextResponse.json(
       { ok: false, error: "Unsupported authentication action. Please refresh and try again." },
@@ -24,7 +41,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const result = action === "signup" ? await signupUser(payload) : await loginUser(payload);
-
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   }

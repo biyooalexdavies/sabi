@@ -34,4 +34,47 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await page.getByRole("button", { name: "Continue with Email" }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
   });
+
+  test("S3 manages controlled forgot-password form state with Q13 validation alert and status message", async ({
+    page,
+  }) => {
+    await page.goto("/auth");
+    await page.getByRole("button", { name: "Log in" }).click();
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    const alert = page.getByRole("main").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("valid email address");
+
+    await page.getByLabel("Email address").fill("student@unilag.edu.ng");
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    const status = page.getByRole("main").getByRole("status");
+    await expect(status).toBeVisible({ timeout: 15000 });
+    await expect(status).toContainText("Password reset instructions");
+  });
+
+  test("S3 manages controlled reset-password form state with mismatch alert and update status", async ({
+    page,
+  }) => {
+    await page.goto("/auth");
+    await page.getByRole("button", { name: "Log in" }).click();
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await page.getByRole("button", { name: "Reset password" }).click();
+
+    await page.getByLabel("New password", { exact: true }).fill("StrongNewPass123");
+    await page.getByLabel("Confirm new password").fill("MismatchPass999");
+    await page.getByRole("button", { name: "Reset password" }).click();
+
+    const alert = page.getByRole("main").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText("do not match");
+
+    await page.getByLabel("Confirm new password").fill("StrongNewPass123");
+    await page.getByRole("button", { name: "Reset password" }).click();
+
+    const status = page.getByRole("main").getByRole("status");
+    await expect(status).toBeVisible();
+    await expect(status).toContainText("password has been updated");
+  });
 });

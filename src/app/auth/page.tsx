@@ -1,17 +1,13 @@
 "use client";
 
-import { useState, useEffect, useRef, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-
-type AuthFormType = "signup" | "login" | "forgot-password" | "reset-password";
-
-const FORM_META: Record<AuthFormType, { title: string; heading: string }> = {
-  signup: { title: "Sign Up | Sabi", heading: "Create your account" },
-  login: { title: "Log In | Sabi", heading: "Log in" },
-  "forgot-password": { title: "Forgot Password | Sabi", heading: "Forgot password" },
-  "reset-password": { title: "Reset Password | Sabi", heading: "Reset password" },
-};
+import {
+  useAuthFlow,
+  FORM_META,
+  type AuthFormType,
+  type AuthFlowState,
+} from "@/app/auth/use-auth-flow";
 
 const FORM_STYLE: CSSProperties = {
   display: "flex",
@@ -28,6 +24,31 @@ const ROW_FOOTER_STYLE: CSSProperties = {
 const CENTER_FOOTER_STYLE: CSSProperties = {
   textAlign: "center",
   marginTop: "var(--space-2)",
+  fontSize: "var(--font-size-sm)",
+};
+const SHELL_STYLE: CSSProperties = {
+  minHeight: "100vh",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "var(--space-4)",
+};
+const CARD_STYLE: CSSProperties = {
+  width: "100%",
+  maxWidth: "400px",
+  border: "var(--border-width-thin) solid var(--color-border)",
+  padding: "var(--space-6)",
+};
+const HEADING_STYLE: CSSProperties = {
+  fontSize: "var(--font-size-xl)",
+  marginBottom: "var(--space-4)",
+  textAlign: "center",
+};
+const BANNER_STYLE: CSSProperties = {
+  border: "var(--border-width-thin) solid var(--color-border)",
+  padding: "var(--space-2) var(--space-3)",
+  marginBottom: "var(--space-4)",
   fontSize: "var(--font-size-sm)",
 };
 
@@ -60,8 +81,8 @@ function AuthField(props: {
   autoComplete?: string;
   autoFocus?: boolean;
   ariaDescribedBy?: string;
-  value?: string;
-  onChange?: (val: string) => void;
+  value: string;
+  onChange: (val: string) => void;
 }) {
   const isEmail = props.id.includes("email");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +105,7 @@ function AuthField(props: {
         aria-describedby={props.ariaDescribedBy}
         style={{ minHeight: "var(--min-tap-target)", padding: "var(--space-2) var(--space-3)" }}
         value={props.value}
-        onChange={props.onChange ? (e) => props.onChange?.(e.target.value) : undefined}
+        onChange={(e) => props.onChange(e.target.value)}
       />
     </div>
   );
@@ -106,151 +127,113 @@ function CredentialsFooter(props: { isSignup: boolean; onSelect: (v: AuthFormTyp
   );
 }
 
-function CredentialsForm(props: {
-  mode: "signup" | "login";
-  onSelect: (view: AuthFormType) => void;
-  onSubmitAuth: (action: "signup" | "login", email: string, password: string) => Promise<void>;
-  isSubmitting: boolean;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const isSignup = props.mode === "signup";
+function CredentialsForm({ flow, mode }: { flow: AuthFlowState; mode: "signup" | "login" }) {
+  const isSignup = mode === "signup";
+  return (
+    <form
+      aria-labelledby="auth-form-heading"
+      aria-busy={flow.isSubmitting}
+      style={FORM_STYLE}
+      onSubmit={(e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        void flow.submitCredentials(mode);
+      }}
+    >
+      <AuthField id={`${mode}-email`} autoFocus value={flow.email} onChange={flow.setEmail} />
+      <AuthField
+        id={`${mode}-password`}
+        autoComplete={isSignup ? "new-password" : "current-password"}
+        value={flow.password}
+        onChange={flow.setPassword}
+      />
+      <button
+        type="submit"
+        className="button-primary"
+        style={{ width: "100%" }}
+        disabled={flow.isSubmitting}
+      >
+        {isSignup ? "Create account" : "Continue with Email"}
+      </button>
+      <CredentialsFooter isSignup={isSignup} onSelect={flow.selectView} />
+    </form>
+  );
+}
+
+function ForgotPasswordForm({ flow }: { flow: AuthFlowState }) {
+  return (
+    <form
+      aria-labelledby="auth-form-heading"
+      aria-busy={flow.isSubmitting}
+      style={FORM_STYLE}
+      onSubmit={(e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        void flow.submitForgotPassword();
+      }}
+    >
+      <p id="forgot-email-hint" style={{ fontSize: "var(--font-size-sm)" }}>
+        Enter your email address to receive password reset instructions.
+      </p>
+      <AuthField
+        id="forgot-email"
+        autoFocus
+        ariaDescribedBy="forgot-email-hint"
+        value={flow.email}
+        onChange={flow.setEmail}
+      />
+      <button
+        type="submit"
+        className="button-primary"
+        style={{ width: "100%" }}
+        disabled={flow.isSubmitting}
+      >
+        Send reset link
+      </button>
+      <div style={ROW_FOOTER_STYLE}>
+        <TextBtn label="Log in" onClick={() => flow.selectView("login")} />
+        <TextBtn label="Reset password" onClick={() => flow.selectView("reset-password")} />
+      </div>
+    </form>
+  );
+}
+
+function ResetPasswordForm({ flow }: { flow: AuthFlowState }) {
   return (
     <form
       aria-labelledby="auth-form-heading"
       style={FORM_STYLE}
       onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        void props.onSubmitAuth(props.mode, email, password);
+        flow.submitResetPassword();
       }}
     >
-      <AuthField id={`${props.mode}-email`} autoFocus value={email} onChange={setEmail} />
       <AuthField
-        id={`${props.mode}-password`}
-        autoComplete={isSignup ? "new-password" : "current-password"}
-        value={password}
-        onChange={setPassword}
+        id="new-password"
+        label="New password"
+        name="newPassword"
+        autoFocus
+        value={flow.newPassword}
+        onChange={flow.setNewPassword}
       />
-      <button
-        type="submit"
-        className="button-primary"
-        style={{ width: "100%" }}
-        disabled={props.isSubmitting}
-      >
-        {isSignup ? "Create account" : "Continue with Email"}
-      </button>
-      <CredentialsFooter isSignup={isSignup} onSelect={props.onSelect} />
-    </form>
-  );
-}
-
-function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
-  return (
-    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
-      <p id="forgot-email-hint" style={{ fontSize: "var(--font-size-sm)" }}>
-        Enter your email address to receive password reset instructions.
-      </p>
-      <AuthField id="forgot-email" autoFocus ariaDescribedBy="forgot-email-hint" />
-      <button type="button" className="button-primary" style={{ width: "100%" }}>
-        Send reset link
-      </button>
-      <div style={ROW_FOOTER_STYLE}>
-        <TextBtn label="Log in" onClick={() => onSelect("login")} />
-        <TextBtn label="Reset password" onClick={() => onSelect("reset-password")} />
-      </div>
-    </form>
-  );
-}
-
-function ResetPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
-  return (
-    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
-      <AuthField id="new-password" label="New password" name="newPassword" autoFocus />
-      <AuthField id="confirm-password" label="Confirm new password" name="confirmPassword" />
-      <button type="button" className="button-primary" style={{ width: "100%" }}>
+      <AuthField
+        id="confirm-password"
+        label="Confirm new password"
+        name="confirmPassword"
+        value={flow.confirmPassword}
+        onChange={flow.setConfirmPassword}
+      />
+      <button type="submit" className="button-primary" style={{ width: "100%" }}>
         Reset password
       </button>
       <div style={CENTER_FOOTER_STYLE}>
-        <TextBtn label="Back to login" onClick={() => onSelect("login")} />
+        <TextBtn label="Back to login" onClick={() => flow.selectView("login")} />
       </div>
     </form>
   );
 }
 
-async function postAuthCredentials(
-  action: "signup" | "login",
-  email: string,
-  password: string,
-): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const response = await fetch("/api/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, email, password }),
-    });
-    const data = (await response.json()) as { ok?: boolean; error?: string };
-    if (!response.ok || !data.ok) {
-      return {
-        ok: false,
-        error: data.error ?? "Unable to complete your request. Please try again.",
-      };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "Network error. Please check your connection and try again." };
-  }
-}
-
-const SHELL_STYLE: CSSProperties = {
-  minHeight: "100vh",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "var(--space-4)",
-};
-const CARD_STYLE: CSSProperties = {
-  width: "100%",
-  maxWidth: "400px",
-  border: "var(--border-width-thin) solid var(--color-border)",
-  padding: "var(--space-6)",
-};
-const ALERT_STYLE: CSSProperties = {
-  border: "var(--border-width-thin) solid var(--color-border)",
-  padding: "var(--space-2) var(--space-3)",
-  marginBottom: "var(--space-4)",
-  fontSize: "var(--font-size-sm)",
-};
-
-const HEADING_STYLE: CSSProperties = {
-  fontSize: "var(--font-size-xl)",
-  marginBottom: "var(--space-4)",
-  textAlign: "center",
-};
-
 export default function AuthPage() {
-  const router = useRouter();
-  const [activeForm, setActiveForm] = useState<AuthFormType>("signup");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    document.title = FORM_META[activeForm].title;
-  }, [activeForm]);
-
-  const handleSelectView = (view: AuthFormType) => {
-    setErrorMsg(null);
-    setActiveForm(view);
-  };
-
-  const handleSubmitAuth = async (action: "signup" | "login", email: string, password: string) => {
-    setErrorMsg(null);
-    setIsSubmitting(true);
-    const result = await postAuthCredentials(action, email, password);
-    setIsSubmitting(false);
-    if (!result.ok) return setErrorMsg(result.error ?? null);
-    router.push("/dashboard");
-  };
+  const flow = useAuthFlow();
+  const { activeForm, errorMsg, statusMsg } = flow;
 
   return (
     <div style={SHELL_STYLE}>
@@ -269,21 +252,20 @@ export default function AuthPage() {
           {FORM_META[activeForm].heading}
         </h1>
         {errorMsg && (
-          <p role="alert" style={ALERT_STYLE}>
+          <p role="alert" style={BANNER_STYLE}>
             {errorMsg}
           </p>
         )}
-        {(activeForm === "signup" || activeForm === "login") && (
-          <CredentialsForm
-            key={activeForm}
-            mode={activeForm}
-            onSelect={handleSelectView}
-            onSubmitAuth={handleSubmitAuth}
-            isSubmitting={isSubmitting}
-          />
+        {statusMsg && (
+          <p role="status" aria-live="polite" style={BANNER_STYLE}>
+            {statusMsg}
+          </p>
         )}
-        {activeForm === "forgot-password" && <ForgotPasswordForm onSelect={handleSelectView} />}
-        {activeForm === "reset-password" && <ResetPasswordForm onSelect={handleSelectView} />}
+        {(activeForm === "signup" || activeForm === "login") && (
+          <CredentialsForm key={activeForm} flow={flow} mode={activeForm} />
+        )}
+        {activeForm === "forgot-password" && <ForgotPasswordForm flow={flow} />}
+        {activeForm === "reset-password" && <ResetPasswordForm flow={flow} />}
       </main>
     </div>
   );
