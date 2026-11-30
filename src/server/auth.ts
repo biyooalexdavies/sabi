@@ -1,23 +1,22 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
-import { getPrismaClient } from "@/server/db";
+import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import {
+  createInMemoryUserStore,
+  getDefaultUserStore,
+  type UserRecord,
+  type SessionRecord,
+  type EmailCodeRecord,
+  type UserStore,
+} from "@/server/auth-store";
 import { logEvent } from "@/server/logger";
 
-export interface UserRecord {
-  id: string;
-  email: string;
-  passwordHash: string;
-  failedLoginAttempts: number;
-  lockedUntil: Date | null;
-}
-
-export interface UserStore {
-  findByEmail(email: string): Promise<UserRecord | null>;
-  createUser(data: { email: string; passwordHash: string }): Promise<UserRecord>;
-  updateLoginState(
-    id: string,
-    data: { failedLoginAttempts: number; lockedUntil: Date | null },
-  ): Promise<void>;
-}
+export {
+  createInMemoryUserStore,
+  getDefaultUserStore,
+  type UserRecord,
+  type SessionRecord,
+  type EmailCodeRecord,
+  type UserStore,
+};
 
 export type AuthResult =
   | { ok: true; user: { id: string; email: string }; sessionToken: string }
@@ -28,6 +27,8 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+const EMAIL_CODE_DURATION_MS = 15 * 60 * 1000;
 
 export function validateCredentialsInput(
   raw: unknown,
@@ -39,18 +40,11 @@ export function validateCredentialsInput(
   const candidate = raw as Record<string, unknown>;
   const rawEmail = typeof candidate.email === "string" ? candidate.email.trim().toLowerCase() : "";
   const rawPassword = typeof candidate.password === "string" ? candidate.password : "";
-
   if (!rawEmail || !EMAIL_PATTERN.test(rawEmail)) {
-    return {
-      ok: false,
-      error: "Please enter a valid email address and try again.",
-    };
+    return { ok: false, error: "Please enter a valid email address and try again." };
   }
   if (!rawPassword) {
-    return {
-      ok: false,
-      error: "Please enter your password and try again.",
-    };
+    return { ok: false, error: "Please enter your password and try again." };
   }
   if (
     requireMinLength &&
@@ -72,126 +66,109 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    return false;
-  }
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
   const derived = scryptSync(password, parts[0], 64);
   const expected = Buffer.from(parts[1], "hex");
-  if (derived.length !== expected.length) {
-    return false;
-  }
-  return timingSafeEqual(derived, expected);
+  return derived.length === expected.length && timingSafeEqual(derived, expected);
 }
 
 function getSessionSecret(): string {
   return process.env.AUTH_SECRET || "sabi-local-dev-secret-key";
 }
 
+function hashDigest(value: string): string {
+  return createHmac("sha256", getSessionSecret()).update(value).digest("hex");
+}
+
 export function createSessionToken(userId: string): string {
-  const signature = createHmac("sha256", getSessionSecret()).update(userId).digest("hex");
-  return `${userId}.${signature}`;
+  const nonce = randomBytes(8).toString("hex");
+  const payload = `${userId}:${nonce}`;
+  return `${payload}.${hashDigest(payload)}`;
 }
 
 export function verifySessionToken(token: string): string | null {
   const parts = token.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    return null;
-  }
-  const expectedSig = createHmac("sha256", getSessionSecret()).update(parts[0]).digest("hex");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   const actualBuf = Buffer.from(parts[1], "utf8");
-  const expectedBuf = Buffer.from(expectedSig, "utf8");
-  if (actualBuf.length !== expectedBuf.length) {
+  const expectedBuf = Buffer.from(hashDigest(parts[0]), "utf8");
+  if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
     return null;
   }
-  return timingSafeEqual(actualBuf, expectedBuf) ? parts[0] : null;
+  return parts[0].split(":")[0] || null;
 }
 
-export function createInMemoryUserStore(): UserStore {
-  const byEmail = new Map<string, UserRecord>();
-  const byId = new Map<string, UserRecord>();
-
-  return {
-    async findByEmail(email: string) {
-      return byEmail.get(email) ?? null;
-    },
-    async createUser(data: { email: string; passwordHash: string }) {
-      const id = `usr_${randomBytes(8).toString("hex")}`;
-      const record: UserRecord = {
-        id,
-        email: data.email,
-        passwordHash: data.passwordHash,
-        failedLoginAttempts: 0,
-        lockedUntil: null,
-      };
-      byEmail.set(record.email, record);
-      byId.set(record.id, record);
-      return record;
-    },
-    async updateLoginState(id, data) {
-      const existing = byId.get(id);
-      if (existing) {
-        existing.failedLoginAttempts = data.failedLoginAttempts;
-        existing.lockedUntil = data.lockedUntil;
-      }
-    },
-  };
+async function issuePersistedSession(userId: string, store: UserStore, now: Date): Promise<string> {
+  const sessionToken = createSessionToken(userId);
+  const expiresAt = new Date(now.getTime() + SESSION_DURATION_MS);
+  await store.createSession({ userId, tokenHash: hashDigest(sessionToken), expiresAt });
+  return sessionToken;
 }
 
-const globalForAuth = globalThis as unknown as {
-  fallbackStore: UserStore | undefined;
-  prismaUnavailable: boolean | undefined;
-};
-
-function getFallbackStore(): UserStore {
-  if (!globalForAuth.fallbackStore) {
-    globalForAuth.fallbackStore = createInMemoryUserStore();
+export async function verifyActiveSession(
+  token: string,
+  options?: { store?: UserStore; now?: () => Date },
+): Promise<string | null> {
+  const userId = verifySessionToken(token);
+  if (!userId) return null;
+  const store = options?.store ?? getDefaultUserStore();
+  const currentTime = options?.now ? options.now() : new Date();
+  const session = await store.findSessionByTokenHash(hashDigest(token));
+  if (
+    !session ||
+    session.userId !== userId ||
+    session.expiresAt.getTime() <= currentTime.getTime()
+  ) {
+    return null;
   }
-  return globalForAuth.fallbackStore;
+  return userId;
 }
 
-async function withStoreFallback<T>(
-  primary: () => Promise<T>,
-  backup: () => Promise<T>,
-): Promise<T> {
-  if (globalForAuth.prismaUnavailable) {
-    return backup();
+export async function issueEmailCode(
+  rawEmail: string,
+  purpose: string,
+  options?: { store?: UserStore; now?: () => Date },
+): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    return { ok: false, error: "Please enter a valid email address and try again." };
   }
-  try {
-    return await primary();
-  } catch {
-    globalForAuth.prismaUnavailable = true;
-    return backup();
-  }
+  const store = options?.store ?? getDefaultUserStore();
+  const currentTime = options?.now ? options.now() : new Date();
+  const code = randomInt(100000, 1000000).toString();
+  const user = await store.findByEmail(email);
+  await store.createEmailCode({
+    userId: user?.id ?? null,
+    email,
+    codeHash: hashDigest(code),
+    purpose,
+    expiresAt: new Date(currentTime.getTime() + EMAIL_CODE_DURATION_MS),
+  });
+  return { ok: true, code };
 }
 
-export function getDefaultUserStore(): UserStore {
-  const fallback = getFallbackStore();
-  const prisma = getPrismaClient();
-  if (!prisma || globalForAuth.prismaUnavailable) {
-    return fallback;
+export async function verifyEmailCode(
+  rawEmail: string,
+  rawCode: string,
+  purpose: string,
+  options?: { store?: UserStore; now?: () => Date },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const email = rawEmail.trim().toLowerCase();
+  const store = options?.store ?? getDefaultUserStore();
+  const currentTime = options?.now ? options.now() : new Date();
+  const record = await store.findLatestEmailCode(email, purpose);
+  if (
+    !record ||
+    record.usedAt !== null ||
+    record.expiresAt.getTime() <= currentTime.getTime() ||
+    record.codeHash !== hashDigest(rawCode.trim())
+  ) {
+    return {
+      ok: false,
+      error: "Invalid or expired verification code. Please request a new code and try again.",
+    };
   }
-  return {
-    findByEmail(email) {
-      return withStoreFallback(
-        () => prisma.user.findUnique({ where: { email } }),
-        () => fallback.findByEmail(email),
-      );
-    },
-    createUser(data) {
-      return withStoreFallback(
-        () => prisma.user.create({ data }),
-        () => fallback.createUser(data),
-      );
-    },
-    updateLoginState(id, data) {
-      return withStoreFallback(
-        async () => {
-          await prisma.user.update({ where: { id }, data });
-        },
-        () => fallback.updateLoginState(id, data),
-      );
-    },
-  };
+  await store.markEmailCodeUsed(record.id, currentTime);
+  return { ok: true };
 }
 
 export async function signupUser(
@@ -199,10 +176,9 @@ export async function signupUser(
   options?: { store?: UserStore; now?: () => Date },
 ): Promise<AuthResult> {
   const checked = validateCredentialsInput(rawInput, true);
-  if (!checked.ok) {
-    return checked;
-  }
+  if (!checked.ok) return checked;
   const store = options?.store ?? getDefaultUserStore();
+  const currentTime = options?.now ? options.now() : new Date();
   const existing = await store.findByEmail(checked.email);
   if (existing) {
     return {
@@ -210,14 +186,13 @@ export async function signupUser(
       error: "An account with this email already exists. Please log in instead.",
     };
   }
-  const passwordHash = hashPassword(checked.password);
-  const created = await store.createUser({ email: checked.email, passwordHash });
+  const created = await store.createUser({
+    email: checked.email,
+    passwordHash: hashPassword(checked.password),
+  });
+  const sessionToken = await issuePersistedSession(created.id, store, currentTime);
   logEvent("auth.signup", { userId: created.id });
-  return {
-    ok: true,
-    user: { id: created.id, email: created.email },
-    sessionToken: createSessionToken(created.id),
-  };
+  return { ok: true, user: { id: created.id, email: created.email }, sessionToken };
 }
 
 async function handleFailedLogin(
@@ -227,7 +202,6 @@ async function handleFailedLogin(
 ): Promise<AuthResult> {
   const expiredLock = user.lockedUntil && user.lockedUntil.getTime() <= currentTime.getTime();
   const nextAttempts = (expiredLock ? 0 : user.failedLoginAttempts) + 1;
-
   if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
     const lockedUntil = new Date(currentTime.getTime() + LOCKOUT_DURATION_MS);
     await store.updateLoginState(user.id, { failedLoginAttempts: nextAttempts, lockedUntil });
@@ -237,7 +211,6 @@ async function handleFailedLogin(
       error: "Too many failed login attempts. Please wait 15 minutes or reset your password.",
     };
   }
-
   await store.updateLoginState(user.id, { failedLoginAttempts: nextAttempts, lockedUntil: null });
   logEvent("auth.login_failed", { userId: user.id });
   return {
@@ -251,9 +224,7 @@ export async function loginUser(
   options?: { store?: UserStore; now?: () => Date },
 ): Promise<AuthResult> {
   const checked = validateCredentialsInput(rawInput, false);
-  if (!checked.ok) {
-    return checked;
-  }
+  if (!checked.ok) return checked;
   const store = options?.store ?? getDefaultUserStore();
   const currentTime = options?.now ? options.now() : new Date();
   const user = await store.findByEmail(checked.email);
@@ -263,7 +234,6 @@ export async function loginUser(
       error: "Incorrect email or password. Please check your details and try again.",
     };
   }
-
   if (user.lockedUntil && user.lockedUntil.getTime() > currentTime.getTime()) {
     logEvent("auth.locked", { userId: user.id });
     return {
@@ -271,18 +241,13 @@ export async function loginUser(
       error: "Too many failed login attempts. Please wait 15 minutes or reset your password.",
     };
   }
-
   if (!verifyPassword(checked.password, user.passwordHash)) {
     return handleFailedLogin(user, currentTime, store);
   }
-
   if (user.failedLoginAttempts > 0 || user.lockedUntil !== null) {
     await store.updateLoginState(user.id, { failedLoginAttempts: 0, lockedUntil: null });
   }
+  const sessionToken = await issuePersistedSession(user.id, store, currentTime);
   logEvent("auth.login", { userId: user.id });
-  return {
-    ok: true,
-    user: { id: user.id, email: user.email },
-    sessionToken: createSessionToken(user.id),
-  };
+  return { ok: true, user: { id: user.id, email: user.email }, sessionToken };
 }

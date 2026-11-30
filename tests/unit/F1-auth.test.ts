@@ -3,6 +3,9 @@ import {
   signupUser,
   loginUser,
   verifySessionToken,
+  verifyActiveSession,
+  issueEmailCode,
+  verifyEmailCode,
   createInMemoryUserStore,
   type UserStore,
 } from "@/server/auth";
@@ -16,11 +19,13 @@ describe("F1 Sign-up and Login Server Logic", () => {
     clearRecordedLogs();
   });
 
-  it("F1 creates a new user account, hashes the password, and returns a valid session token without logging PII", async () => {
+  it("F1 creates a new user account, hashes the password, persists a Session record, and logs no PII", async () => {
+    let currentTime = new Date("2026-11-30T12:00:00.000Z");
+    const now = () => currentTime;
     const plantedEmail = "chiamaka.planted@unilag.edu.ng";
     const result = await signupUser(
       { email: plantedEmail, password: "StrongPassword123" },
-      { store },
+      { store, now },
     );
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -28,15 +33,18 @@ describe("F1 Sign-up and Login Server Logic", () => {
       const stored = await store.findByEmail(plantedEmail);
       expect(stored).not.toBeNull();
       expect(stored?.passwordHash).not.toContain("StrongPassword123");
-      const verifiedUserId = verifySessionToken(result.sessionToken);
-      expect(verifiedUserId).toBe(result.user.id);
+      expect(verifySessionToken(result.sessionToken)).toBe(result.user.id);
+      expect(await verifyActiveSession(result.sessionToken, { store, now })).toBe(result.user.id);
+
+      currentTime = new Date("2027-01-01T12:00:00.000Z");
+      expect(await verifyActiveSession(result.sessionToken, { store, now })).toBeNull();
     }
     const serializedLogs = JSON.stringify(getRecordedLogs());
     expect(serializedLogs).not.toContain(plantedEmail);
     expect(serializedLogs).not.toContain("StrongPassword123");
   });
 
-  it("F1 logs in an existing user and rejects duplicate sign-ups or wrong passwords with Q13 actionable errors", async () => {
+  it("F1 logs in an existing user, creates an active Session, and rejects duplicate sign-ups or wrong passwords", async () => {
     await signupUser({ email: "tunde@covenant.edu.ng", password: "CorrectPassword123" }, { store });
 
     const duplicate = await signupUser(
@@ -62,6 +70,11 @@ describe("F1 Sign-up and Login Server Logic", () => {
       { store },
     );
     expect(retrySuccess.ok).toBe(true);
+    if (retrySuccess.ok) {
+      expect(await verifyActiveSession(retrySuccess.sessionToken, { store })).toBe(
+        retrySuccess.user.id,
+      );
+    }
   });
 
   it("F1 Q3 locks the account for 15 minutes after 5 failed login attempts and unlocks after 15 minutes", async () => {
@@ -105,10 +118,13 @@ describe("F1 Sign-up and Login Server Logic", () => {
     expect(unlockedAttempt.ok).toBe(true);
   });
 
-  it("F1 Q13 validates schema boundaries for email and password length (7 fail vs 8 pass)", async () => {
+  it("F1 Q13 validates schema boundaries and issues/verifies one-time EmailCode records", async () => {
+    let currentTime = new Date("2026-11-30T12:00:00.000Z");
+    const now = () => currentTime;
+
     const tooShort = await signupUser(
       { email: "student@unn.edu.ng", password: "1234567" },
-      { store },
+      { store, now },
     );
     expect(tooShort.ok).toBe(false);
     if (!tooShort.ok) {
@@ -117,8 +133,29 @@ describe("F1 Sign-up and Login Server Logic", () => {
 
     const exactMin = await signupUser(
       { email: "student@unn.edu.ng", password: "12345678" },
-      { store },
+      { store, now },
     );
     expect(exactMin.ok).toBe(true);
+
+    const issued = await issueEmailCode("student@unn.edu.ng", "password_reset", { store, now });
+    expect(issued.ok).toBe(true);
+    if (issued.ok) {
+      expect(issued.code).toMatch(/^\d{6}$/);
+      const firstVerify = await verifyEmailCode(
+        "student@unn.edu.ng",
+        issued.code,
+        "password_reset",
+        { store, now },
+      );
+      expect(firstVerify.ok).toBe(true);
+
+      const replayVerify = await verifyEmailCode(
+        "student@unn.edu.ng",
+        issued.code,
+        "password_reset",
+        { store, now },
+      );
+      expect(replayVerify.ok).toBe(false);
+    }
   });
 });
