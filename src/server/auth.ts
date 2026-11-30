@@ -137,34 +137,59 @@ export function createInMemoryUserStore(): UserStore {
   };
 }
 
-const fallbackStore = createInMemoryUserStore();
+const globalForAuth = globalThis as unknown as {
+  fallbackStore: UserStore | undefined;
+  prismaUnavailable: boolean | undefined;
+};
+
+function getFallbackStore(): UserStore {
+  if (!globalForAuth.fallbackStore) {
+    globalForAuth.fallbackStore = createInMemoryUserStore();
+  }
+  return globalForAuth.fallbackStore;
+}
+
+async function withStoreFallback<T>(
+  primary: () => Promise<T>,
+  backup: () => Promise<T>,
+): Promise<T> {
+  if (globalForAuth.prismaUnavailable) {
+    return backup();
+  }
+  try {
+    return await primary();
+  } catch {
+    globalForAuth.prismaUnavailable = true;
+    return backup();
+  }
+}
 
 export function getDefaultUserStore(): UserStore {
+  const fallback = getFallbackStore();
   const prisma = getPrismaClient();
-  if (!prisma) {
-    return fallbackStore;
+  if (!prisma || globalForAuth.prismaUnavailable) {
+    return fallback;
   }
   return {
-    async findByEmail(email: string) {
-      try {
-        return await prisma.user.findUnique({ where: { email } });
-      } catch {
-        return fallbackStore.findByEmail(email);
-      }
+    findByEmail(email) {
+      return withStoreFallback(
+        () => prisma.user.findUnique({ where: { email } }),
+        () => fallback.findByEmail(email),
+      );
     },
-    async createUser(data: { email: string; passwordHash: string }) {
-      try {
-        return await prisma.user.create({ data });
-      } catch {
-        return fallbackStore.createUser(data);
-      }
+    createUser(data) {
+      return withStoreFallback(
+        () => prisma.user.create({ data }),
+        () => fallback.createUser(data),
+      );
     },
-    async updateLoginState(id, data) {
-      try {
-        await prisma.user.update({ where: { id }, data });
-      } catch {
-        await fallbackStore.updateLoginState(id, data);
-      }
+    updateLoginState(id, data) {
+      return withStoreFallback(
+        async () => {
+          await prisma.user.update({ where: { id }, data });
+        },
+        () => fallback.updateLoginState(id, data),
+      );
     },
   };
 }

@@ -19,6 +19,10 @@ test.describe("Single Auth Page Conditional Forms", () => {
     await expect(emailInput).toHaveCSS("outline-width", "2px");
     await expect(emailInput).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
 
+    const passwordInput = page.getByLabel("Password");
+    await expect(passwordInput).toBeVisible();
+    await expect(passwordInput).toHaveAttribute("autocomplete", "new-password");
+
     const loginSwitchBtn = page.getByRole("button", { name: "Log in" });
     await expect(loginSwitchBtn).toHaveCSS("min-height", "44px");
     await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
@@ -36,6 +40,9 @@ test.describe("Single Auth Page Conditional Forms", () => {
     const emailInput = page.getByLabel("Email address");
     await expect(emailInput).toBeVisible();
     await expect(emailInput).toHaveAttribute("autocomplete", "email");
+    const passwordInput = page.getByLabel("Password");
+    await expect(passwordInput).toBeVisible();
+    await expect(passwordInput).toHaveAttribute("autocomplete", "current-password");
     await expect(page.getByRole("button", { name: "Continue with Email" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Forgot password?" })).toBeVisible();
