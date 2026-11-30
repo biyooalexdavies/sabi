@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type CSSProperties, type FormEvent } from "react";
+import { useState, useEffect, useRef, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -58,23 +58,29 @@ function AuthField(props: {
   label?: string;
   name?: string;
   autoComplete?: string;
-  placeholder?: string;
+  autoFocus?: boolean;
   ariaDescribedBy?: string;
   value?: string;
   onChange?: (val: string) => void;
 }) {
   const isEmail = props.id.includes("email");
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (props.autoFocus) inputRef.current?.focus();
+  }, [props.autoFocus, props.id]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
       <label htmlFor={props.id} style={{ fontWeight: 600 }}>
         {props.label ?? (isEmail ? "Email address" : "Password")}
       </label>
       <input
+        ref={inputRef}
         id={props.id}
         type={isEmail ? "email" : "password"}
         name={props.name ?? (isEmail ? "email" : "password")}
         autoComplete={props.autoComplete ?? (isEmail ? "email" : "new-password")}
-        placeholder={props.placeholder}
+        autoFocus={props.autoFocus}
+        placeholder={isEmail ? "student@university.edu.ng" : undefined}
         aria-describedby={props.ariaDescribedBy}
         style={{ minHeight: "var(--min-tap-target)", padding: "var(--space-2) var(--space-3)" }}
         value={props.value}
@@ -118,12 +124,7 @@ function CredentialsForm(props: {
         void props.onSubmitAuth(props.mode, email, password);
       }}
     >
-      <AuthField
-        id={`${props.mode}-email`}
-        placeholder="student@university.edu.ng"
-        value={email}
-        onChange={setEmail}
-      />
+      <AuthField id={`${props.mode}-email`} autoFocus value={email} onChange={setEmail} />
       <AuthField
         id={`${props.mode}-password`}
         autoComplete={isSignup ? "new-password" : "current-password"}
@@ -149,11 +150,7 @@ function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => vo
       <p id="forgot-email-hint" style={{ fontSize: "var(--font-size-sm)" }}>
         Enter your email address to receive password reset instructions.
       </p>
-      <AuthField
-        id="forgot-email"
-        ariaDescribedBy="forgot-email-hint"
-        placeholder="student@university.edu.ng"
-      />
+      <AuthField id="forgot-email" autoFocus ariaDescribedBy="forgot-email-hint" />
       <button type="button" className="button-primary" style={{ width: "100%" }}>
         Send reset link
       </button>
@@ -168,7 +165,7 @@ function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => vo
 function ResetPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
   return (
     <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
-      <AuthField id="new-password" label="New password" name="newPassword" />
+      <AuthField id="new-password" label="New password" name="newPassword" autoFocus />
       <AuthField id="confirm-password" label="Confirm new password" name="confirmPassword" />
       <button type="button" className="button-primary" style={{ width: "100%" }}>
         Reset password
@@ -225,6 +222,12 @@ const ALERT_STYLE: CSSProperties = {
   fontSize: "var(--font-size-sm)",
 };
 
+const HEADING_STYLE: CSSProperties = {
+  fontSize: "var(--font-size-xl)",
+  marginBottom: "var(--space-4)",
+  textAlign: "center",
+};
+
 export default function AuthPage() {
   const router = useRouter();
   const [activeForm, setActiveForm] = useState<AuthFormType>("signup");
@@ -262,15 +265,7 @@ export default function AuthPage() {
         </Link>
       </header>
       <main style={CARD_STYLE}>
-        <h1
-          id="auth-form-heading"
-          aria-live="polite"
-          style={{
-            fontSize: "var(--font-size-xl)",
-            marginBottom: "var(--space-4)",
-            textAlign: "center",
-          }}
-        >
+        <h1 id="auth-form-heading" aria-live="polite" style={HEADING_STYLE}>
           {FORM_META[activeForm].heading}
         </h1>
         {errorMsg && (

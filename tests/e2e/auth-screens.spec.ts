@@ -13,8 +13,8 @@ test.describe("Single Auth Page Conditional Forms", () => {
 
     const emailInput = page.getByLabel("Email address");
     await expect(emailInput).toBeVisible();
+    await expect(emailInput).toBeFocused();
     await expect(emailInput).toHaveAttribute("autocomplete", "email");
-    await emailInput.focus();
     await expect(emailInput).toHaveCSS("outline-style", "solid");
     await expect(emailInput).toHaveCSS("outline-width", "2px");
     await expect(emailInput).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
@@ -39,6 +39,7 @@ test.describe("Single Auth Page Conditional Forms", () => {
     await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
     const emailInput = page.getByLabel("Email address");
     await expect(emailInput).toBeVisible();
+    await expect(emailInput).toBeFocused();
     await expect(emailInput).toHaveAttribute("autocomplete", "email");
     const passwordInput = page.getByLabel("Password");
     await expect(passwordInput).toBeVisible();
@@ -60,6 +61,7 @@ test.describe("Single Auth Page Conditional Forms", () => {
     await expect(page.getByRole("form", { name: "Forgot password" })).toBeVisible();
     const emailInput = page.getByLabel("Email address");
     await expect(emailInput).toBeVisible();
+    await expect(emailInput).toBeFocused();
     await expect(emailInput).toHaveAttribute("aria-describedby", "forgot-email-hint");
     await expect(emailInput).toHaveAttribute("autocomplete", "email");
     await expect(page.getByRole("button", { name: "Send reset link" })).toBeVisible();
@@ -79,6 +81,7 @@ test.describe("Single Auth Page Conditional Forms", () => {
     const newPasswordInput = page.getByLabel("New password", { exact: true });
     const confirmPasswordInput = page.getByLabel("Confirm new password");
     await expect(newPasswordInput).toBeVisible();
+    await expect(newPasswordInput).toBeFocused();
     await expect(newPasswordInput).toHaveAttribute("autocomplete", "new-password");
     await expect(confirmPasswordInput).toBeVisible();
     await expect(confirmPasswordInput).toHaveAttribute("autocomplete", "new-password");
