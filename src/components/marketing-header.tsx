@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import SabiLogo from "@/components/sabi-logo";
 import styles from "./marketing-header.module.css";
 
 export type MarketingView = "hero" | "pricing" | "testimonials" | "about" | "faq";
@@ -36,11 +37,11 @@ export default function MarketingHeader({ activeView, onSelectView }: MarketingH
           }}
           aria-label="Sabi Home"
         >
-          Sabi
+          <SabiLogo size="md" />
         </button>
       ) : (
         <Link href="/" className={styles.brand} aria-label="Sabi Home">
-          Sabi
+          <SabiLogo size="md" />
         </Link>
       )}
 

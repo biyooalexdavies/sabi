@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import SabiLogo from "@/components/sabi-logo";
 import styles from "./dashboard.module.css";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
@@ -17,7 +18,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <div className={styles.sidebarTop}>
           <div className={styles.sidebarBrand}>
             <Link href="/" aria-label="Sabi Home">
-              Sabi
+              <SabiLogo size="sm" />
             </Link>
             {sidebarOpen && (
               <button
@@ -58,7 +59,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           >
             Menu
           </button>
-          <span style={{ fontWeight: 700 }}>Sabi</span>
+          <SabiLogo size="sm" />
           <div style={{ width: "var(--min-tap-target)" }} />
         </header>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
+import SabiLogo from "@/components/sabi-logo";
 import {
   useAuthFlow,
   FORM_META,
@@ -267,12 +268,8 @@ export default function AuthPage() {
     <div style={SHELL_STYLE}>
       <title>{FORM_META[activeForm].title}</title>
       <header style={{ marginBottom: "var(--space-6)" }}>
-        <Link
-          href="/"
-          style={{ fontSize: "var(--font-size-2xl)", fontWeight: 700 }}
-          aria-label="Sabi Home"
-        >
-          Sabi
+        <Link href="/" aria-label="Sabi Home">
+          <SabiLogo size="lg" />
         </Link>
       </header>
       <main style={CARD_STYLE}>

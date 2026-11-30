@@ -5,7 +5,10 @@ test.describe("Marketing Homepage", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.getByRole("button", { name: "Sabi Home" })).toBeVisible();
+    const brandBtn = page.getByRole("button", { name: "Sabi Home" });
+    await expect(brandBtn).toBeVisible();
+    await expect(brandBtn.locator("svg")).toBeVisible();
+    await expect(brandBtn).toContainText("Sabi");
     await expect(page.getByRole("button", { name: "Pricing", includeHidden: true })).toBeAttached();
     await expect(
       page.getByRole("button", { name: "Testimonials", includeHidden: true }),
