@@ -15,7 +15,10 @@ const FORM_TITLES: Record<AuthFormType, string> = {
 const TEXT_BTN_STYLE: CSSProperties = {
   background: "none",
   border: "none",
-  padding: 0,
+  padding: "0 var(--space-1)",
+  minHeight: "var(--min-tap-target)",
+  display: "inline-flex",
+  alignItems: "center",
   fontWeight: 600,
   cursor: "pointer",
   textDecoration: "underline",
@@ -26,10 +29,22 @@ const INPUT_STYLE: CSSProperties = {
   padding: "var(--space-2) var(--space-3)",
 };
 
+const FORM_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-4)",
+};
+
+const FIELD_GROUP_STYLE: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--space-2)",
+};
+
 function SignupForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
   return (
-    <form style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
+      <div style={FIELD_GROUP_STYLE}>
         <label htmlFor="signup-email" style={{ fontWeight: 600 }}>
           Email address
         </label>
@@ -37,6 +52,7 @@ function SignupForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
           id="signup-email"
           type="email"
           name="email"
+          autoComplete="email"
           placeholder="student@university.edu.ng"
           style={INPUT_STYLE}
           readOnly
@@ -48,7 +64,7 @@ function SignupForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
       <div
         style={{
           textAlign: "center",
-          marginTop: "var(--space-4)",
+          marginTop: "var(--space-2)",
           fontSize: "var(--font-size-sm)",
         }}
       >
@@ -63,8 +79,8 @@ function SignupForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
 
 function LoginForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
   return (
-    <form style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
+      <div style={FIELD_GROUP_STYLE}>
         <label htmlFor="login-email" style={{ fontWeight: 600 }}>
           Email address
         </label>
@@ -72,6 +88,7 @@ function LoginForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
           id="login-email"
           type="email"
           name="email"
+          autoComplete="email"
           placeholder="student@university.edu.ng"
           style={INPUT_STYLE}
           readOnly
@@ -84,7 +101,8 @@ function LoginForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
         style={{
           display: "flex",
           justifyContent: "space-between",
-          marginTop: "var(--space-4)",
+          alignItems: "center",
+          marginTop: "var(--space-2)",
           fontSize: "var(--font-size-sm)",
         }}
       >
@@ -101,11 +119,11 @@ function LoginForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
 
 function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
   return (
-    <form style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <p style={{ fontSize: "var(--font-size-sm)" }}>
+    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
+      <p id="forgot-email-hint" style={{ fontSize: "var(--font-size-sm)" }}>
         Enter your email address to receive password reset instructions.
       </p>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+      <div style={FIELD_GROUP_STYLE}>
         <label htmlFor="forgot-email" style={{ fontWeight: 600 }}>
           Email address
         </label>
@@ -113,6 +131,8 @@ function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => vo
           id="forgot-email"
           type="email"
           name="email"
+          autoComplete="email"
+          aria-describedby="forgot-email-hint"
           placeholder="student@university.edu.ng"
           style={INPUT_STYLE}
           readOnly
@@ -125,7 +145,8 @@ function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => vo
         style={{
           display: "flex",
           justifyContent: "space-between",
-          marginTop: "var(--space-4)",
+          alignItems: "center",
+          marginTop: "var(--space-2)",
           fontSize: "var(--font-size-sm)",
         }}
       >
@@ -142,14 +163,21 @@ function ForgotPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => vo
 
 function ResetPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => void }) {
   return (
-    <form style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+    <form aria-labelledby="auth-form-heading" style={FORM_STYLE}>
+      <div style={FIELD_GROUP_STYLE}>
         <label htmlFor="new-password" style={{ fontWeight: 600 }}>
           New password
         </label>
-        <input id="new-password" type="password" name="newPassword" style={INPUT_STYLE} readOnly />
+        <input
+          id="new-password"
+          type="password"
+          name="newPassword"
+          autoComplete="new-password"
+          style={INPUT_STYLE}
+          readOnly
+        />
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+      <div style={FIELD_GROUP_STYLE}>
         <label htmlFor="confirm-password" style={{ fontWeight: 600 }}>
           Confirm new password
         </label>
@@ -157,6 +185,7 @@ function ResetPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => voi
           id="confirm-password"
           type="password"
           name="confirmPassword"
+          autoComplete="new-password"
           style={INPUT_STYLE}
           readOnly
         />
@@ -167,7 +196,7 @@ function ResetPasswordForm({ onSelect }: { onSelect: (view: AuthFormType) => voi
       <div
         style={{
           textAlign: "center",
-          marginTop: "var(--space-4)",
+          marginTop: "var(--space-2)",
           fontSize: "var(--font-size-sm)",
         }}
       >
@@ -223,6 +252,8 @@ export default function AuthPage() {
         }}
       >
         <h1
+          id="auth-form-heading"
+          aria-live="polite"
           style={{
             fontSize: "var(--font-size-xl)",
             marginBottom: "var(--space-4)",

@@ -18,7 +18,7 @@ export default function DashboardPage() {
       </main>
 
       <div className={styles.inputBar}>
-        <div className={styles.inputForm}>
+        <form className={styles.inputForm} aria-label="Course question form">
           <input
             type="text"
             className={styles.chatInput}
@@ -29,7 +29,7 @@ export default function DashboardPage() {
           <button type="button" className="button-primary" aria-label="Send message">
             Send
           </button>
-        </div>
+        </form>
       </div>
     </>
   );
