@@ -7,15 +7,17 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     const uniqueEmail = `student.${Date.now()}.${Math.random().toString(36).slice(2, 6)}@unilag.edu.ng`;
     await page.goto("/auth");
 
-    await page.getByRole("button", { name: "Create account" }).click();
-    await expect(page).toHaveURL(/\/auth$/);
+    const createBtn = page.getByRole("button", { name: "Create account" });
+    await expect(createBtn).toBeDisabled();
 
     const emailInput = page.getByLabel("Email address");
     await emailInput.fill("invalid-email");
     await expect(page.getByText("Enter a valid email address", { exact: true })).toBeVisible();
+    await expect(createBtn).toBeDisabled();
 
     await emailInput.fill(uniqueEmail);
     await expect(page.getByText("Enter a valid email address", { exact: true })).toHaveCount(0);
+    await expect(createBtn).toBeDisabled();
 
     const passwordInput = page.getByLabel("Password");
     await passwordInput.fill("weak");
@@ -24,11 +26,13 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await expect(page.getByText("At least one lowercase letter")).toBeVisible();
     await expect(page.getByText("At least one number")).toBeVisible();
     await expect(page.getByText("At least one special character")).toBeVisible();
+    await expect(createBtn).toBeDisabled();
 
     await passwordInput.fill("StrongStudyPass123!");
     await expect(page.getByText("Your password must contain:")).toHaveCount(0);
+    await expect(createBtn).toBeEnabled();
 
-    await page.getByRole("button", { name: "Create account" }).click();
+    await createBtn.click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
   });
 
@@ -57,20 +61,21 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
   });
 
-  test("S3 manages controlled forgot-password form state with Q13 validation alert and status message", async ({
+  test("S3 keeps Send reset link disabled until the email is valid, then shows a status message", async ({
     page,
   }) => {
     await page.goto("/auth");
     await page.getByRole("button", { name: "Log in" }).click();
     await page.getByRole("button", { name: "Forgot password?" }).click();
 
-    await page.getByRole("button", { name: "Send reset link" }).click();
-    const alert = page.getByRole("main").getByRole("alert");
-    await expect(alert).toBeVisible();
-    await expect(alert).toContainText("valid email address");
+    const sendBtn = page.getByRole("button", { name: "Send reset link" });
+    await expect(sendBtn).toBeDisabled();
+    await page.getByLabel("Email address").fill("student@unilag");
+    await expect(sendBtn).toBeDisabled();
 
     await page.getByLabel("Email address").fill("student@unilag.edu.ng");
-    await page.getByRole("button", { name: "Send reset link" }).click();
+    await expect(sendBtn).toBeEnabled();
+    await sendBtn.click();
     const status = page.getByRole("main").getByRole("status");
     await expect(status).toBeVisible({ timeout: 15000 });
     await expect(status).toContainText("Password reset instructions");
@@ -84,9 +89,13 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await page.getByRole("button", { name: "Forgot password?" }).click();
     await page.getByRole("button", { name: "Reset password" }).click();
 
+    const resetBtn = page.getByRole("button", { name: "Reset password" });
+    await expect(resetBtn).toBeDisabled();
     await page.getByLabel("New password", { exact: true }).fill("StrongNewPass123!");
+    await expect(resetBtn).toBeDisabled();
     await page.getByLabel("Confirm new password").fill("MismatchPass999!");
-    await page.getByRole("button", { name: "Reset password" }).click();
+    await expect(resetBtn).toBeEnabled();
+    await resetBtn.click();
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toBeVisible();

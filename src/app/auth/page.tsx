@@ -76,6 +76,19 @@ function TextBtn(props: { label: string; onClick: () => void }) {
   );
 }
 
+function SubmitButton(props: { label: string; disabled: boolean }) {
+  return (
+    <button
+      type="submit"
+      className="button-primary"
+      style={{ width: "100%" }}
+      disabled={props.disabled}
+    >
+      {props.label}
+    </button>
+  );
+}
+
 function InlineFieldValidation({ isEmail, value }: { isEmail: boolean; value: string }) {
   if (value.length === 0) return null;
   if (isEmail) {
@@ -172,14 +185,10 @@ function CredentialsForm({ flow, mode }: { flow: AuthFlowState; mode: "signup" |
         value={flow.password}
         onChange={flow.setPassword}
       />
-      <button
-        type="submit"
-        className="button-primary"
-        style={{ width: "100%" }}
-        disabled={flow.isSubmitting}
-      >
-        {isSignup ? "Create account" : "Continue with Email"}
-      </button>
+      <SubmitButton
+        label={isSignup ? "Create account" : "Continue with Email"}
+        disabled={flow.isSubmitting || !flow.canSubmitCredentials}
+      />
       <CredentialsFooter isSignup={isSignup} onSelect={flow.selectView} />
     </form>
   );
@@ -207,14 +216,7 @@ function ForgotPasswordForm({ flow }: { flow: AuthFlowState }) {
         value={flow.email}
         onChange={flow.setEmail}
       />
-      <button
-        type="submit"
-        className="button-primary"
-        style={{ width: "100%" }}
-        disabled={flow.isSubmitting}
-      >
-        Send reset link
-      </button>
+      <SubmitButton label="Send reset link" disabled={flow.isSubmitting || !flow.canSubmitForgot} />
       <div style={ROW_FOOTER_STYLE}>
         <TextBtn label="Log in" onClick={() => flow.selectView("login")} />
         <TextBtn label="Reset password" onClick={() => flow.selectView("reset-password")} />
@@ -249,9 +251,7 @@ function ResetPasswordForm({ flow }: { flow: AuthFlowState }) {
         value={flow.confirmPassword}
         onChange={flow.setConfirmPassword}
       />
-      <button type="submit" className="button-primary" style={{ width: "100%" }}>
-        Reset password
-      </button>
+      <SubmitButton label="Reset password" disabled={!flow.canSubmitReset} />
       <div style={CENTER_FOOTER_STYLE}>
         <TextBtn label="Back to login" onClick={() => flow.selectView("login")} />
       </div>

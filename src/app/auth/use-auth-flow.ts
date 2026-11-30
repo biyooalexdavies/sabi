@@ -123,6 +123,9 @@ export interface AuthFlowState extends AuthState {
   submitCredentials: (mode: "signup" | "login") => Promise<void>;
   submitForgotPassword: () => Promise<void>;
   submitResetPassword: () => void;
+  canSubmitCredentials: boolean;
+  canSubmitForgot: boolean;
+  canSubmitReset: boolean;
 }
 
 const PASSWORD_RULE_ERROR =
@@ -216,5 +219,9 @@ export function useAuthFlow(): AuthFlowState {
     submitCredentials,
     submitForgotPassword,
     submitResetPassword,
+    canSubmitCredentials: isValidEmailFormat(state.email) && isValidPasswordFormat(state.password),
+    canSubmitForgot: isValidEmailFormat(state.email),
+    canSubmitReset:
+      isValidPasswordFormat(state.newPassword) && isValidPasswordFormat(state.confirmPassword),
   };
 }
