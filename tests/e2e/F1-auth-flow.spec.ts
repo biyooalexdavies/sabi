@@ -15,7 +15,8 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await expect(page.getByText("Enter a valid email address", { exact: true })).toBeVisible();
     await expect(createBtn).toBeDisabled();
 
-    await emailInput.fill(uniqueEmail);
+    await emailInput.fill(`  ${uniqueEmail}  `);
+    await expect(emailInput).toHaveValue(uniqueEmail);
     await expect(page.getByText("Enter a valid email address", { exact: true })).toHaveCount(0);
     await expect(createBtn).toBeDisabled();
 
@@ -28,7 +29,8 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await expect(page.getByText("At least one special character")).toBeVisible();
     await expect(createBtn).toBeDisabled();
 
-    await passwordInput.fill("StrongStudyPass123!");
+    await passwordInput.fill("  StrongStudyPass123!  ");
+    await expect(passwordInput).toHaveValue("StrongStudyPass123!");
     await expect(page.getByText("Your password must contain:")).toHaveCount(0);
     await expect(createBtn).toBeEnabled();
 

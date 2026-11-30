@@ -18,6 +18,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const authEmailSchema = z.string().trim().min(1).regex(EMAIL_PATTERN);
 export const authPasswordSchema = z
   .string()
+  .trim()
   .min(1)
   .regex(/[A-Z]/)
   .regex(/[a-z]/)
@@ -68,7 +69,7 @@ const INITIAL_STATE: AuthState = {
 function authReducer(state: AuthState, action: AuthAction): AuthState {
   switch (action.type) {
     case "SET_FIELD":
-      return { ...state, [action.field]: action.value, errorMsg: null };
+      return { ...state, [action.field]: action.value.trim(), errorMsg: null };
     case "SELECT_VIEW":
       return {
         ...state,

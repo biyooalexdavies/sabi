@@ -147,7 +147,7 @@ function AuthField(props: {
         aria-describedby={props.ariaDescribedBy}
         style={{ minHeight: "var(--min-tap-target)", padding: "var(--space-2) var(--space-3)" }}
         value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
+        onChange={(e) => props.onChange(e.target.value.trim())}
       />
       <InlineFieldValidation isEmail={isEmail} value={props.value} />
     </div>

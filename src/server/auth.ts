@@ -32,8 +32,8 @@ const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const EMAIL_CODE_DURATION_MS = 15 * 60 * 1000;
 
 const rawObjectSchema = z.object({
-  email: z.string().optional(),
-  password: z.string().optional(),
+  email: z.string().trim().optional(),
+  password: z.string().trim().optional(),
 });
 const serverEmailSchema = z.string().trim().toLowerCase().regex(EMAIL_PATTERN);
 const serverPasswordMinSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH);
