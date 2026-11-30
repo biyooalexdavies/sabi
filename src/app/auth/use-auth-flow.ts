@@ -2,6 +2,7 @@
 
 import { useReducer, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { z } from "zod";
 
 export type AuthFormType = "signup" | "login" | "forgot-password" | "reset-password";
 
@@ -14,19 +15,21 @@ export const FORM_META: Record<AuthFormType, { title: string; heading: string }>
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export const authEmailSchema = z.string().trim().min(1).regex(EMAIL_PATTERN);
+export const authPasswordSchema = z
+  .string()
+  .min(1)
+  .regex(/[A-Z]/)
+  .regex(/[a-z]/)
+  .regex(/[0-9]/)
+  .regex(/[^A-Za-z0-9]/);
+
 export function isValidEmailFormat(value: string): boolean {
-  const trimmed = value.trim();
-  return trimmed.length > 0 && EMAIL_PATTERN.test(trimmed);
+  return authEmailSchema.safeParse(value).success;
 }
 
 export function isValidPasswordFormat(value: string): boolean {
-  return (
-    value.length > 0 &&
-    /[A-Z]/.test(value) &&
-    /[a-z]/.test(value) &&
-    /[0-9]/.test(value) &&
-    /[^A-Za-z0-9]/.test(value)
-  );
+  return authPasswordSchema.safeParse(value).success;
 }
 
 interface AuthState {

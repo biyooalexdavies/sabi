@@ -1,4 +1,5 @@
 import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import { z } from "zod";
 import {
   createInMemoryUserStore,
   getDefaultUserStore,
@@ -30,32 +31,36 @@ const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const EMAIL_CODE_DURATION_MS = 15 * 60 * 1000;
 
+const rawObjectSchema = z.object({
+  email: z.string().optional(),
+  password: z.string().optional(),
+});
+const serverEmailSchema = z.string().trim().toLowerCase().regex(EMAIL_PATTERN);
+const serverPasswordMinSchema = z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH);
+
 export function validateCredentialsInput(
   raw: unknown,
   requireMinLength: boolean,
 ): { ok: true; email: string; password: string } | { ok: false; error: string } {
-  if (typeof raw !== "object" || raw === null) {
+  const objParsed = rawObjectSchema.safeParse(raw);
+  if (!objParsed.success || typeof raw !== "object" || raw === null) {
     return { ok: false, error: "Invalid request format. Please enter your email and password." };
   }
-  const candidate = raw as Record<string, unknown>;
-  const rawEmail = typeof candidate.email === "string" ? candidate.email.trim().toLowerCase() : "";
-  const rawPassword = typeof candidate.password === "string" ? candidate.password : "";
-  if (!rawEmail || !EMAIL_PATTERN.test(rawEmail)) {
+  const emailParsed = serverEmailSchema.safeParse(objParsed.data.email ?? "");
+  if (!emailParsed.success) {
     return { ok: false, error: "Please enter a valid email address and try again." };
   }
+  const rawPassword = objParsed.data.password ?? "";
   if (!rawPassword) {
     return { ok: false, error: "Please enter your password and try again." };
   }
-  if (
-    requireMinLength &&
-    (rawPassword.length < MIN_PASSWORD_LENGTH || rawPassword.length > MAX_PASSWORD_LENGTH)
-  ) {
+  if (requireMinLength && !serverPasswordMinSchema.safeParse(rawPassword).success) {
     return {
       ok: false,
       error: "Your password must be at least 8 characters long. Please choose a longer password.",
     };
   }
-  return { ok: true, email: rawEmail, password: rawPassword };
+  return { ok: true, email: emailParsed.data, password: rawPassword };
 }
 
 export function hashPassword(password: string): string {

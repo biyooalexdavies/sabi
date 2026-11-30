@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { signupUser, loginUser, issueEmailCode } from "@/server/auth";
+
+const authActionPayloadSchema = z.object({
+  action: z.enum(["signup", "login", "forgot-password"]),
+  email: z.string().optional(),
+  password: z.string().optional(),
+});
 
 async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
   const issued = await issueEmailCode(rawEmail, "password_reset");
@@ -26,21 +33,21 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: 400 },
     );
   }
-  const payload =
-    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-  const action = payload.action;
 
-  if (action === "forgot-password") {
-    return handleForgotPassword(typeof payload.email === "string" ? payload.email : "");
-  }
-  if (action !== "signup" && action !== "login") {
+  const parsed = authActionPayloadSchema.safeParse(body);
+  if (!parsed.success) {
     return NextResponse.json(
       { ok: false, error: "Unsupported authentication action. Please refresh and try again." },
       { status: 400 },
     );
   }
 
-  const result = action === "signup" ? await signupUser(payload) : await loginUser(payload);
+  if (parsed.data.action === "forgot-password") {
+    return handleForgotPassword(parsed.data.email ?? "");
+  }
+
+  const result =
+    parsed.data.action === "signup" ? await signupUser(parsed.data) : await loginUser(parsed.data);
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   }
