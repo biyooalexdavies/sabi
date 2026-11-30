@@ -16,12 +16,11 @@ export interface SessionRecord {
   expiresAt: Date;
 }
 
-export interface EmailCodeRecord {
+export interface PasswordResetTokenRecord {
   id: string;
   userId: string | null;
   email: string;
-  codeHash: string;
-  purpose: string;
+  tokenHash: string;
   expiresAt: Date;
   usedAt: Date | null;
 }
@@ -39,22 +38,21 @@ export interface UserStore {
     expiresAt: Date;
   }): Promise<SessionRecord>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
-  createEmailCode(data: {
+  createPasswordResetToken(data: {
     userId: string | null;
     email: string;
-    codeHash: string;
-    purpose: string;
+    tokenHash: string;
     expiresAt: Date;
-  }): Promise<EmailCodeRecord>;
-  findLatestEmailCode(email: string, purpose: string): Promise<EmailCodeRecord | null>;
-  markEmailCodeUsed(id: string, usedAt: Date): Promise<void>;
+  }): Promise<PasswordResetTokenRecord>;
+  findLatestPasswordResetToken(email: string): Promise<PasswordResetTokenRecord | null>;
+  markPasswordResetTokenUsed(id: string, usedAt: Date): Promise<void>;
 }
 
 export function createInMemoryUserStore(): UserStore {
   const byEmail = new Map<string, UserRecord>();
   const byId = new Map<string, UserRecord>();
   const sessions = new Map<string, SessionRecord>();
-  const emailCodes: EmailCodeRecord[] = [];
+  const resetTokens: PasswordResetTokenRecord[] = [];
   return {
     findByEmail: async (email) => byEmail.get(email) ?? null,
     async createUser(data) {
@@ -74,24 +72,24 @@ export function createInMemoryUserStore(): UserStore {
       return record;
     },
     findSessionByTokenHash: async (tokenHash) => sessions.get(tokenHash) ?? null,
-    async createEmailCode(data) {
-      const id = `emc_${randomBytes(8).toString("hex")}`;
-      const record: EmailCodeRecord = { id, usedAt: null, ...data };
-      emailCodes.push(record);
+    async createPasswordResetToken(data) {
+      const id = `prt_${randomBytes(8).toString("hex")}`;
+      const record: PasswordResetTokenRecord = { id, usedAt: null, ...data };
+      resetTokens.push(record);
       return record;
     },
-    async findLatestEmailCode(email, purpose) {
-      const matches = emailCodes.filter((c) => c.email === email && c.purpose === purpose);
+    async findLatestPasswordResetToken(email) {
+      const matches = resetTokens.filter((t) => t.email === email);
       return matches[matches.length - 1] ?? null;
     },
-    async markEmailCodeUsed(id, usedAt) {
-      const target = emailCodes.find((c) => c.id === id);
+    async markPasswordResetTokenUsed(id, usedAt) {
+      const target = resetTokens.find((t) => t.id === id);
       if (target) target.usedAt = usedAt;
     },
   };
 }
 
-type TableKey = "user" | "session" | "emailCode";
+type TableKey = "user" | "session" | "passwordResetToken";
 
 const globalForAuth = globalThis as unknown as {
   fallbackStore: UserStore | undefined;
@@ -146,23 +144,24 @@ export function getDefaultUserStore(): UserStore {
         () => prisma.session.findUnique({ where: { tokenHash } }),
         () => fb.findSessionByTokenHash(tokenHash),
       ),
-    createEmailCode: (data) =>
+    createPasswordResetToken: (data) =>
       tryTable(
-        "emailCode",
-        () => prisma.emailCode.create({ data }),
-        () => fb.createEmailCode(data),
+        "passwordResetToken",
+        () => prisma.passwordResetToken.create({ data }),
+        () => fb.createPasswordResetToken(data),
       ),
-    findLatestEmailCode: (email, purpose) =>
+    findLatestPasswordResetToken: (email) =>
       tryTable(
-        "emailCode",
-        () => prisma.emailCode.findFirst({ where: { email, purpose }, orderBy: order }),
-        () => fb.findLatestEmailCode(email, purpose),
+        "passwordResetToken",
+        () => prisma.passwordResetToken.findFirst({ where: { email }, orderBy: order }),
+        () => fb.findLatestPasswordResetToken(email),
       ),
-    markEmailCodeUsed: (id, usedAt) =>
+    markPasswordResetTokenUsed: (id, usedAt) =>
       tryTable(
-        "emailCode",
-        async () => void (await prisma.emailCode.update({ where: { id }, data: { usedAt } })),
-        () => fb.markEmailCodeUsed(id, usedAt),
+        "passwordResetToken",
+        async () =>
+          void (await prisma.passwordResetToken.update({ where: { id }, data: { usedAt } })),
+        () => fb.markPasswordResetTokenUsed(id, usedAt),
       ),
   };
 }

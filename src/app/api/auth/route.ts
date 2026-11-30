@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { signupUser, loginUser, issueEmailCode } from "@/server/auth";
+import { signupUser, loginUser, issuePasswordResetToken } from "@/server/auth";
 
 const authActionPayloadSchema = z.object({
   action: z.enum(["signup", "login", "forgot-password"]),
@@ -9,7 +9,7 @@ const authActionPayloadSchema = z.object({
 });
 
 async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
-  const issued = await issueEmailCode(rawEmail, "password_reset");
+  const issued = await issuePasswordResetToken(rawEmail);
   if (!issued.ok) {
     return NextResponse.json({ ok: false, error: issued.error }, { status: 400 });
   }

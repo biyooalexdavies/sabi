@@ -7,15 +7,15 @@ generator client {
 }
 
 model User {
-  id                  String      @id @default(cuid())
-  email               String      @unique
+  id                  String               @id @default(cuid())
+  email               String               @unique
   passwordHash        String
-  failedLoginAttempts Int         @default(0)
+  failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
   sessions            Session[]
-  emailCodes          EmailCode[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
 }
@@ -32,17 +32,16 @@ model Session {
   @@map("sessions")
 }
 
-model EmailCode {
+model PasswordResetToken {
   id        String    @id @default(cuid())
   userId    String?
   email     String
-  codeHash  String
-  purpose   String
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
   user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([email, purpose])
-  @@map("email_codes")
+  @@index([email])
+  @@map("password_reset_tokens")
 }

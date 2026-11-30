@@ -4,8 +4,8 @@ import {
   loginUser,
   verifySessionToken,
   verifyActiveSession,
-  issueEmailCode,
-  verifyEmailCode,
+  issuePasswordResetToken,
+  verifyPasswordResetToken,
   createInMemoryUserStore,
   type UserStore,
 } from "@/server/auth";
@@ -118,7 +118,7 @@ describe("F1 Sign-up and Login Server Logic", () => {
     expect(unlockedAttempt.ok).toBe(true);
   });
 
-  it("F1 Q13 validates schema boundaries and issues/verifies one-time EmailCode records", async () => {
+  it("F1 Q13 validates schema boundaries and issues/verifies one-time PasswordResetToken records", async () => {
     let currentTime = new Date("2026-11-30T12:00:00.000Z");
     const now = () => currentTime;
 
@@ -137,24 +137,20 @@ describe("F1 Sign-up and Login Server Logic", () => {
     );
     expect(exactMin.ok).toBe(true);
 
-    const issued = await issueEmailCode("student@unn.edu.ng", "password_reset", { store, now });
+    const issued = await issuePasswordResetToken("student@unn.edu.ng", { store, now });
     expect(issued.ok).toBe(true);
     if (issued.ok) {
-      expect(issued.code).toMatch(/^\d{6}$/);
-      const firstVerify = await verifyEmailCode(
-        "student@unn.edu.ng",
-        issued.code,
-        "password_reset",
-        { store, now },
-      );
+      expect(issued.token).toMatch(/^[a-f0-9]{64}$/);
+      const firstVerify = await verifyPasswordResetToken("student@unn.edu.ng", issued.token, {
+        store,
+        now,
+      });
       expect(firstVerify.ok).toBe(true);
 
-      const replayVerify = await verifyEmailCode(
-        "student@unn.edu.ng",
-        issued.code,
-        "password_reset",
-        { store, now },
-      );
+      const replayVerify = await verifyPasswordResetToken("student@unn.edu.ng", issued.token, {
+        store,
+        now,
+      });
       expect(replayVerify.ok).toBe(false);
     }
   });

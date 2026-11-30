@@ -1,11 +1,11 @@
-import { randomBytes, randomInt, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual, createHmac } from "node:crypto";
 import { z } from "zod";
 import {
   createInMemoryUserStore,
   getDefaultUserStore,
   type UserRecord,
   type SessionRecord,
-  type EmailCodeRecord,
+  type PasswordResetTokenRecord,
   type UserStore,
 } from "@/server/auth-store";
 import { logEvent } from "@/server/logger";
@@ -15,7 +15,7 @@ export {
   getDefaultUserStore,
   type UserRecord,
   type SessionRecord,
-  type EmailCodeRecord,
+  type PasswordResetTokenRecord,
   type UserStore,
 };
 
@@ -29,7 +29,7 @@ const MAX_PASSWORD_LENGTH = 128;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
-const EMAIL_CODE_DURATION_MS = 15 * 60 * 1000;
+const RESET_TOKEN_DURATION_MS = 15 * 60 * 1000;
 
 const rawObjectSchema = z.object({
   email: z.string().trim().optional(),
@@ -128,51 +128,50 @@ export async function verifyActiveSession(
   return userId;
 }
 
-export async function issueEmailCode(
+export async function issuePasswordResetToken(
   rawEmail: string,
-  purpose: string,
   options?: { store?: UserStore; now?: () => Date },
-): Promise<{ ok: true; code: string } | { ok: false; error: string }> {
-  const email = rawEmail.trim().toLowerCase();
-  if (!email || !EMAIL_PATTERN.test(email)) {
+): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  const emailParsed = serverEmailSchema.safeParse(rawEmail);
+  if (!emailParsed.success) {
     return { ok: false, error: "Please enter a valid email address and try again." };
   }
+  const email = emailParsed.data;
   const store = options?.store ?? getDefaultUserStore();
   const currentTime = options?.now ? options.now() : new Date();
-  const code = randomInt(100000, 1000000).toString();
+  const token = randomBytes(32).toString("hex");
   const user = await store.findByEmail(email);
-  await store.createEmailCode({
+  await store.createPasswordResetToken({
     userId: user?.id ?? null,
     email,
-    codeHash: hashDigest(code),
-    purpose,
-    expiresAt: new Date(currentTime.getTime() + EMAIL_CODE_DURATION_MS),
+    tokenHash: hashDigest(token),
+    expiresAt: new Date(currentTime.getTime() + RESET_TOKEN_DURATION_MS),
   });
-  return { ok: true, code };
+  return { ok: true, token };
 }
 
-export async function verifyEmailCode(
+export async function verifyPasswordResetToken(
   rawEmail: string,
-  rawCode: string,
-  purpose: string,
+  rawToken: string,
   options?: { store?: UserStore; now?: () => Date },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const email = rawEmail.trim().toLowerCase();
   const store = options?.store ?? getDefaultUserStore();
   const currentTime = options?.now ? options.now() : new Date();
-  const record = await store.findLatestEmailCode(email, purpose);
+  const record = await store.findLatestPasswordResetToken(email);
   if (
     !record ||
     record.usedAt !== null ||
     record.expiresAt.getTime() <= currentTime.getTime() ||
-    record.codeHash !== hashDigest(rawCode.trim())
+    record.tokenHash !== hashDigest(rawToken.trim())
   ) {
     return {
       ok: false,
-      error: "Invalid or expired verification code. Please request a new code and try again.",
+      error:
+        "Invalid or expired password reset link. Please request a new reset link and try again.",
     };
   }
-  await store.markEmailCodeUsed(record.id, currentTime);
+  await store.markPasswordResetTokenUsed(record.id, currentTime);
   return { ok: true };
 }
 
