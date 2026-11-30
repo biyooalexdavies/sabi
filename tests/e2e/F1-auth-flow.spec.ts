@@ -1,11 +1,33 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("F1 Sign-up and Login End-to-End Flow", () => {
-  test("F1 creates an account on /auth and redirects to /dashboard", async ({ page }) => {
+  test("F1 shows inline email and password validation while typing, hides when valid, and creates account", async ({
+    page,
+  }) => {
     const uniqueEmail = `student.${Date.now()}.${Math.random().toString(36).slice(2, 6)}@unilag.edu.ng`;
     await page.goto("/auth");
-    await page.getByLabel("Email address").fill(uniqueEmail);
-    await page.getByLabel("Password").fill("StrongStudyPass123");
+
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page).toHaveURL(/\/auth$/);
+
+    const emailInput = page.getByLabel("Email address");
+    await emailInput.fill("invalid-email");
+    await expect(page.getByText("Enter a valid email address", { exact: true })).toBeVisible();
+
+    await emailInput.fill(uniqueEmail);
+    await expect(page.getByText("Enter a valid email address", { exact: true })).toHaveCount(0);
+
+    const passwordInput = page.getByLabel("Password");
+    await passwordInput.fill("weak");
+    await expect(page.getByText("Your password must contain:")).toBeVisible();
+    await expect(page.getByText("At least one uppercase letter")).toBeVisible();
+    await expect(page.getByText("At least one lowercase letter")).toBeVisible();
+    await expect(page.getByText("At least one number")).toBeVisible();
+    await expect(page.getByText("At least one special character")).toBeVisible();
+
+    await passwordInput.fill("StrongStudyPass123!");
+    await expect(page.getByText("Your password must contain:")).toHaveCount(0);
+
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
   });
@@ -16,21 +38,21 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     const uniqueEmail = `login.${Date.now()}.${Math.random().toString(36).slice(2, 6)}@ui.edu.ng`;
     await page.goto("/auth");
     await page.getByLabel("Email address").fill(uniqueEmail);
-    await page.getByLabel("Password").fill("CorrectPassword123");
+    await page.getByLabel("Password").fill("CorrectPassword123!");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
 
     await page.goto("/auth");
     await page.getByRole("button", { name: "Log in" }).click();
     await page.getByLabel("Email address").fill(uniqueEmail);
-    await page.getByLabel("Password").fill("WrongPassword000");
+    await page.getByLabel("Password").fill("WrongPassword000!");
     await page.getByRole("button", { name: "Continue with Email" }).click();
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toBeVisible({ timeout: 15000 });
     await expect(alert).toContainText("try again");
 
-    await page.getByLabel("Password").fill("CorrectPassword123");
+    await page.getByLabel("Password").fill("CorrectPassword123!");
     await page.getByRole("button", { name: "Continue with Email" }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
   });
@@ -62,15 +84,15 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await page.getByRole("button", { name: "Forgot password?" }).click();
     await page.getByRole("button", { name: "Reset password" }).click();
 
-    await page.getByLabel("New password", { exact: true }).fill("StrongNewPass123");
-    await page.getByLabel("Confirm new password").fill("MismatchPass999");
+    await page.getByLabel("New password", { exact: true }).fill("StrongNewPass123!");
+    await page.getByLabel("Confirm new password").fill("MismatchPass999!");
     await page.getByRole("button", { name: "Reset password" }).click();
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toBeVisible();
     await expect(alert).toContainText("do not match");
 
-    await page.getByLabel("Confirm new password").fill("StrongNewPass123");
+    await page.getByLabel("Confirm new password").fill("StrongNewPass123!");
     await page.getByRole("button", { name: "Reset password" }).click();
 
     const status = page.getByRole("main").getByRole("status");

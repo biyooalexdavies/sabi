@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   useAuthFlow,
   FORM_META,
+  isValidEmailFormat,
+  isValidPasswordFormat,
   type AuthFormType,
   type AuthFlowState,
 } from "@/app/auth/use-auth-flow";
@@ -74,6 +76,28 @@ function TextBtn(props: { label: string; onClick: () => void }) {
   );
 }
 
+function InlineFieldValidation({ isEmail, value }: { isEmail: boolean; value: string }) {
+  if (value.length === 0) return null;
+  if (isEmail) {
+    if (isValidEmailFormat(value)) return null;
+    return (
+      <p style={{ fontSize: "var(--font-size-sm)", margin: 0 }}>Enter a valid email address</p>
+    );
+  }
+  if (isValidPasswordFormat(value)) return null;
+  return (
+    <div style={{ fontSize: "var(--font-size-sm)" }}>
+      <p style={{ margin: 0 }}>Your password must contain:</p>
+      <ul style={{ margin: "var(--space-1) 0 0 var(--space-4)", padding: 0 }}>
+        <li>At least one uppercase letter</li>
+        <li>At least one lowercase letter</li>
+        <li>At least one number</li>
+        <li>At least one special character</li>
+      </ul>
+    </div>
+  );
+}
+
 function AuthField(props: {
   id: string;
   label?: string;
@@ -107,6 +131,7 @@ function AuthField(props: {
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
       />
+      <InlineFieldValidation isEmail={isEmail} value={props.value} />
     </div>
   );
 }
@@ -131,6 +156,7 @@ function CredentialsForm({ flow, mode }: { flow: AuthFlowState; mode: "signup" |
   const isSignup = mode === "signup";
   return (
     <form
+      noValidate
       aria-labelledby="auth-form-heading"
       aria-busy={flow.isSubmitting}
       style={FORM_STYLE}
@@ -162,6 +188,7 @@ function CredentialsForm({ flow, mode }: { flow: AuthFlowState; mode: "signup" |
 function ForgotPasswordForm({ flow }: { flow: AuthFlowState }) {
   return (
     <form
+      noValidate
       aria-labelledby="auth-form-heading"
       aria-busy={flow.isSubmitting}
       style={FORM_STYLE}
@@ -199,6 +226,7 @@ function ForgotPasswordForm({ flow }: { flow: AuthFlowState }) {
 function ResetPasswordForm({ flow }: { flow: AuthFlowState }) {
   return (
     <form
+      noValidate
       aria-labelledby="auth-form-heading"
       style={FORM_STYLE}
       onSubmit={(e: FormEvent<HTMLFormElement>) => {

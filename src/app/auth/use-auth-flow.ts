@@ -14,6 +14,21 @@ export const FORM_META: Record<AuthFormType, { title: string; heading: string }>
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function isValidEmailFormat(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length > 0 && EMAIL_PATTERN.test(trimmed);
+}
+
+export function isValidPasswordFormat(value: string): boolean {
+  return (
+    value.length > 0 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /[0-9]/.test(value) &&
+    /[^A-Za-z0-9]/.test(value)
+  );
+}
+
 interface AuthState {
   activeForm: AuthFormType;
   email: string;
@@ -50,7 +65,7 @@ const INITIAL_STATE: AuthState = {
 function authReducer(state: AuthState, action: AuthAction): AuthState {
   switch (action.type) {
     case "SET_FIELD":
-      return { ...state, [action.field]: action.value };
+      return { ...state, [action.field]: action.value, errorMsg: null };
     case "SELECT_VIEW":
       return {
         ...state,
@@ -110,7 +125,23 @@ export interface AuthFlowState extends AuthState {
   submitResetPassword: () => void;
 }
 
+const PASSWORD_RULE_ERROR =
+  "Your password must contain at least one uppercase letter, one lowercase letter, one number, and one special character. Please update your password and try again.";
+
+function validateCredentialsBeforeSubmit(email: string, password: string): string | null {
+  if (!isValidEmailFormat(email)) {
+    return "Please enter a valid email address and try again.";
+  }
+  if (!isValidPasswordFormat(password)) {
+    return PASSWORD_RULE_ERROR;
+  }
+  return null;
+}
+
 function validateResetPasswords(newPass: string, confirmPass: string): string | null {
+  if (!isValidPasswordFormat(newPass) || !isValidPasswordFormat(confirmPass)) {
+    return PASSWORD_RULE_ERROR;
+  }
   if (newPass.length < 8) {
     return "Your password must be at least 8 characters long. Please choose a longer password.";
   }
@@ -135,8 +166,14 @@ export function useAuthFlow(): AuthFlowState {
 
   const submitCredentials = useCallback(
     async (mode: "signup" | "login") => {
+      const err = validateCredentialsBeforeSubmit(state.email, state.password);
+      if (err) return dispatch({ type: "SET_ERROR", error: err });
       dispatch({ type: "START_SUBMIT" });
-      const res = await postAuthApi({ action: mode, email: state.email, password: state.password });
+      const res = await postAuthApi({
+        action: mode,
+        email: state.email.trim(),
+        password: state.password,
+      });
       if (!res.ok) return dispatch({ type: "SET_ERROR", error: res.error ?? null });
       router.push("/dashboard");
     },
@@ -144,15 +181,14 @@ export function useAuthFlow(): AuthFlowState {
   );
 
   const submitForgotPassword = useCallback(async () => {
-    const trimmed = state.email.trim().toLowerCase();
-    if (!trimmed || !EMAIL_PATTERN.test(trimmed)) {
+    if (!isValidEmailFormat(state.email)) {
       return dispatch({
         type: "SET_ERROR",
         error: "Please enter a valid email address and try again.",
       });
     }
     dispatch({ type: "START_SUBMIT" });
-    const res = await postAuthApi({ action: "forgot-password", email: trimmed });
+    const res = await postAuthApi({ action: "forgot-password", email: state.email.trim() });
     if (!res.ok) return dispatch({ type: "SET_ERROR", error: res.error ?? null });
     dispatch({
       type: "SET_STATUS",
