@@ -15,7 +15,7 @@ export const FORM_META: Record<AuthFormType, { title: string; heading: string }>
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const authEmailSchema = z.string().trim().min(1).regex(EMAIL_PATTERN);
+export const authEmailSchema = z.string().trim().toLowerCase().min(1).regex(EMAIL_PATTERN);
 export const authPasswordSchema = z
   .string()
   .trim()
@@ -82,7 +82,13 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         statusMsg: null,
       };
     case "START_SUBMIT":
-      return { ...state, isSubmitting: true, errorMsg: null, statusMsg: null };
+      return {
+        ...state,
+        email: state.email.trim().toLowerCase(),
+        isSubmitting: true,
+        errorMsg: null,
+        statusMsg: null,
+      };
     case "SET_ERROR":
       return { ...state, isSubmitting: false, errorMsg: action.error, statusMsg: null };
     case "SET_STATUS":
@@ -174,12 +180,13 @@ export function useAuthFlow(): AuthFlowState {
 
   const submitCredentials = useCallback(
     async (mode: "signup" | "login") => {
-      const err = validateCredentialsBeforeSubmit(state.email, state.password);
+      const normalizedEmail = state.email.trim().toLowerCase();
+      const err = validateCredentialsBeforeSubmit(normalizedEmail, state.password);
       if (err) return dispatch({ type: "SET_ERROR", error: err });
       dispatch({ type: "START_SUBMIT" });
       const res = await postAuthApi({
         action: mode,
-        email: state.email.trim(),
+        email: normalizedEmail,
         password: state.password,
       });
       if (!res.ok) return dispatch({ type: "SET_ERROR", error: res.error ?? null });
@@ -189,14 +196,15 @@ export function useAuthFlow(): AuthFlowState {
   );
 
   const submitForgotPassword = useCallback(async () => {
-    if (!isValidEmailFormat(state.email)) {
+    const normalizedEmail = state.email.trim().toLowerCase();
+    if (!isValidEmailFormat(normalizedEmail)) {
       return dispatch({
         type: "SET_ERROR",
         error: "Please enter a valid email address and try again.",
       });
     }
     dispatch({ type: "START_SUBMIT" });
-    const res = await postAuthApi({ action: "forgot-password", email: state.email.trim() });
+    const res = await postAuthApi({ action: "forgot-password", email: normalizedEmail });
     if (!res.ok) return dispatch({ type: "SET_ERROR", error: res.error ?? null });
     dispatch({
       type: "SET_STATUS",

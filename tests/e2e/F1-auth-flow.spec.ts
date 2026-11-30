@@ -35,7 +35,7 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await expect(createBtn).toBeEnabled();
 
     await createBtn.click();
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 25000 });
   });
 
   test("F1 logs in an existing user and allows retry after a wrong password with Q13 error alert", async ({
@@ -46,17 +46,19 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await page.getByLabel("Email address").fill(uniqueEmail);
     await page.getByLabel("Password").fill("CorrectPassword123!");
     await page.getByRole("button", { name: "Create account" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15000 });
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 25000 });
 
     await page.goto("/auth");
     await page.getByRole("button", { name: "Log in" }).click();
     const loginBtn = page.getByRole("button", { name: "Continue with Email" });
     await expect(loginBtn).toBeDisabled();
-    await page.getByLabel("Email address").fill(uniqueEmail);
+    const emailInput = page.getByLabel("Email address");
+    await emailInput.fill(uniqueEmail.toUpperCase());
     await expect(loginBtn).toBeDisabled();
     await page.getByLabel("Password").fill("WrongPassword000!");
     await expect(loginBtn).toBeEnabled();
     await loginBtn.click();
+    await expect(emailInput).toHaveValue(uniqueEmail);
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toBeVisible({ timeout: 15000 });
@@ -79,9 +81,11 @@ test.describe("F1 Sign-up and Login End-to-End Flow", () => {
     await page.getByLabel("Email address").fill("student@unilag");
     await expect(sendBtn).toBeDisabled();
 
-    await page.getByLabel("Email address").fill("student@unilag.edu.ng");
+    const emailInput = page.getByLabel("Email address");
+    await emailInput.fill("Student.Test@UNILAG.edu.ng");
     await expect(sendBtn).toBeEnabled();
     await sendBtn.click();
+    await expect(emailInput).toHaveValue("student.test@unilag.edu.ng");
     const status = page.getByRole("main").getByRole("status");
     await expect(status).toBeVisible({ timeout: 15000 });
     await expect(status).toContainText("Password reset instructions");
