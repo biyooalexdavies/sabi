@@ -10,6 +10,7 @@ import {
   type UserStore,
 } from "@/server/auth-store";
 import { logEvent } from "@/server/logger";
+import { sendAuthSuccessEmail, type MailPayload } from "@/server/mailer";
 
 export {
   createInMemoryUserStore,
@@ -200,10 +201,20 @@ export async function verifyPasswordResetToken(
   return { ok: true };
 }
 
-export async function signupUser(
-  rawInput: unknown,
-  options?: { store?: UserStore; now?: () => Date },
-): Promise<AuthResult> {
+interface SignupOptions {
+  store?: UserStore;
+  now?: () => Date;
+  sendMailFn?: (mail: MailPayload) => Promise<{ messageId?: string }>;
+  waitUntil?: (task: Promise<unknown>) => void;
+}
+
+function dispatchWelcomeEmail(email: string, options?: SignupOptions): void {
+  const opts = options?.sendMailFn ? { sendMailFn: options.sendMailFn } : undefined;
+  const mailTask = sendAuthSuccessEmail(email, "signup", opts).catch(() => undefined);
+  options?.waitUntil?.(mailTask);
+}
+
+export async function signupUser(rawInput: unknown, options?: SignupOptions): Promise<AuthResult> {
   const checked = validateCredentialsInput(rawInput, true);
   if (!checked.ok) return checked;
   const store = options?.store ?? getDefaultUserStore();
@@ -219,6 +230,7 @@ export async function signupUser(
     email: checked.email,
     passwordHash: hashPassword(checked.password),
   });
+  dispatchWelcomeEmail(created.email, options);
   const sessionToken = await issuePersistedSession(created.id, store, currentTime);
   await store.recordActivity({ userId: created.id, action: "signup", createdAt: currentTime });
   logEvent("auth.signup", { userId: created.id });

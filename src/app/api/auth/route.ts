@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import {
   signupUser,
@@ -69,6 +69,14 @@ export async function GET(request: Request): Promise<NextResponse> {
   return NextResponse.json({ ok: true, authenticated: true, userId }, { status: 200 });
 }
 
+function scheduleBackgroundTask(task: Promise<unknown>): void {
+  try {
+    after(task);
+  } catch {
+    void task.catch(() => undefined);
+  }
+}
+
 export async function POST(request: Request): Promise<NextResponse> {
   let body: unknown;
   try {
@@ -93,7 +101,9 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const result =
-    parsed.data.action === "signup" ? await signupUser(parsed.data) : await loginUser(parsed.data);
+    parsed.data.action === "signup"
+      ? await signupUser(parsed.data, { waitUntil: scheduleBackgroundTask })
+      : await loginUser(parsed.data);
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   }
