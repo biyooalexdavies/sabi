@@ -1,12 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useEffect, type MouseEvent, type ReactNode } from "react";
 import SabiLogo from "@/components/sabi-logo";
 import styles from "./dashboard.module.css";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    void fetch("/api/auth", { method: "GET" }).catch(() => undefined);
+  }, []);
+
+  const handleLogout = async (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    try {
+      await fetch("/api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }),
+      });
+    } finally {
+      router.push("/auth");
+    }
+  };
 
   return (
     <div className={styles.shell}>
@@ -41,7 +60,12 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className={styles.sidebarBottom}>
-          <Link href="/auth" className="button-secondary" style={{ width: "100%" }}>
+          <Link
+            href="/auth"
+            className="button-secondary"
+            style={{ width: "100%" }}
+            onClick={(e) => void handleLogout(e)}
+          >
             Log out
           </Link>
         </div>

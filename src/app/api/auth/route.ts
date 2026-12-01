@@ -1,12 +1,31 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { signupUser, loginUser, issuePasswordResetToken } from "@/server/auth";
+import {
+  signupUser,
+  loginUser,
+  logoutSession,
+  verifyActiveSession,
+  issuePasswordResetToken,
+} from "@/server/auth";
+
+const SESSION_COOKIE_NAME = "sabi_session";
 
 const authActionPayloadSchema = z.object({
-  action: z.enum(["signup", "login", "forgot-password"]),
+  action: z.enum(["signup", "login", "forgot-password", "logout"]),
   email: z.string().optional(),
   password: z.string().optional(),
 });
+
+function extractSessionCookie(request: Request): string | null {
+  const header = request.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [rawKey, ...rest] = part.trim().split("=");
+    if (rawKey === SESSION_COOKIE_NAME) {
+      return decodeURIComponent(rest.join("="));
+    }
+  }
+  return null;
+}
 
 async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
   const issued = await issuePasswordResetToken(rawEmail);
@@ -21,6 +40,33 @@ async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
     },
     { status: 200 },
   );
+}
+
+async function handleLogout(request: Request): Promise<NextResponse> {
+  const token = extractSessionCookie(request);
+  if (token) {
+    await logoutSession(token);
+  }
+  const response = NextResponse.json({ ok: true }, { status: 200 });
+  response.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+  return response;
+}
+
+export async function GET(request: Request): Promise<NextResponse> {
+  const token = extractSessionCookie(request);
+  if (!token) {
+    return NextResponse.json({ ok: true, authenticated: false }, { status: 200 });
+  }
+  const userId = await verifyActiveSession(token, { trackActivity: true });
+  if (!userId) {
+    return NextResponse.json({ ok: true, authenticated: false }, { status: 200 });
+  }
+  return NextResponse.json({ ok: true, authenticated: true, userId }, { status: 200 });
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -41,7 +87,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: 400 },
     );
   }
-
+  if (parsed.data.action === "logout") return handleLogout(request);
   if (parsed.data.action === "forgot-password") {
     return handleForgotPassword(parsed.data.email ?? "");
   }
@@ -53,11 +99,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const response = NextResponse.json({ ok: true, user: result.user }, { status: 200 });
-  response.cookies.set("sabi_session", result.sessionToken, {
+  response.cookies.set(SESSION_COOKIE_NAME, result.sessionToken, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge: 60 * 60 * 24 * 30,
   });
   return response;
 }
