@@ -43,7 +43,7 @@ export function getMailerConfig(
     port,
     secure,
     user: parsed.SMTP_USER || "",
-    pass: parsed.SMTP_PASS || "",
+    pass: (parsed.SMTP_PASS || "").replace(/\s+/g, ""),
     from: parsed.SMTP_FROM || "Sabi <no-reply@sabi.edu.ng>",
     appUrl,
   };
@@ -63,6 +63,107 @@ export function createNodemailerTransport(config: MailerConfig) {
   });
 }
 
+function renderSabiBrandHtml(params: {
+  heading: string;
+  bodyPrimary: string;
+  bodySecondary: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  securityNote: string;
+}): string {
+  return [
+    `<div style="background-color:#ffffff;color:#000000;font-family:'Google Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;letter-spacing:-0.4px;padding:32px 16px;">`,
+    `<div style="max-width:480px;margin:0 auto;border:1px solid #000000;padding:32px 24px;">`,
+    `<div style="margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid #000000;">`,
+    `<span style="display:inline-block;width:12px;height:12px;background-color:#000000;margin-right:8px;vertical-align:middle;"></span>`,
+    `<span style="font-size:20px;font-weight:700;letter-spacing:-0.6px;vertical-align:middle;">Sabi</span>`,
+    `<span style="display:inline-block;width:4px;height:4px;background-color:#000000;margin-left:2px;vertical-align:baseline;"></span>`,
+    `</div>`,
+    `<h1 style="font-size:20px;font-weight:700;margin:0 0 16px 0;line-height:1.2;">${params.heading}</h1>`,
+    `<p style="font-size:15px;line-height:1.5;margin:0 0 12px 0;">${params.bodyPrimary}</p>`,
+    `<p style="font-size:15px;line-height:1.5;margin:0 0 24px 0;">${params.bodySecondary}</p>`,
+    `<p style="margin:0 0 24px 0;"><a href="${params.ctaUrl}" style="display:inline-block;background-color:#000000;color:#ffffff;border:1px solid #000000;padding:12px 20px;font-size:15px;font-weight:600;text-decoration:none;">${params.ctaLabel}</a></p>`,
+    `<p style="font-size:13px;line-height:1.5;margin:0;padding-top:16px;border-top:1px solid #000000;">${params.securityNote}</p>`,
+    `</div>`,
+    `</div>`,
+  ].join("");
+}
+
+export function buildAuthSuccessEmail(
+  mode: "signup" | "login",
+  toEmail: string,
+  config: MailerConfig,
+): MailPayload {
+  const dashboardUrl = `${config.appUrl}/dashboard`;
+  const authUrl = `${config.appUrl}/auth`;
+  const isSignup = mode === "signup";
+  const subject = isSignup
+    ? "Welcome to Sabi — Your account is ready"
+    : "New sign-in to your Sabi account";
+  const heading = isSignup ? "Welcome to Sabi." : "You signed in to Sabi.";
+  const bodyPrimary = isSignup
+    ? "Your Sabi account has been created with this email address."
+    : "Your Sabi account was just accessed with this email address.";
+  const bodySecondary = isSignup
+    ? "You can now ask course questions and run guided research backed by checked academic sources and APA 7th edition references."
+    : "If this was you, no further action is needed. You can continue your study session from your dashboard.";
+  const ctaLabel = isSignup ? "Open Dashboard" : "Go to Dashboard";
+  const securityNote = isSignup
+    ? `If you did not create this account, please reset your password at ${authUrl}.`
+    : `If you did not sign in, please reset your password immediately at ${authUrl}.`;
+
+  return {
+    from: config.from,
+    to: toEmail.trim().toLowerCase(),
+    subject,
+    text: `${heading}\n\n${bodyPrimary}\n${bodySecondary}\n\n${ctaLabel}: ${dashboardUrl}\n\n${securityNote}`,
+    html: renderSabiBrandHtml({
+      heading,
+      bodyPrimary,
+      bodySecondary,
+      ctaLabel,
+      ctaUrl: dashboardUrl,
+      securityNote,
+    }),
+  };
+}
+
+async function dispatchMail(
+  payload: MailPayload,
+  config: MailerConfig,
+  sendMailFn?: (mail: MailPayload) => Promise<{ messageId?: string }>,
+): Promise<boolean> {
+  if (sendMailFn) {
+    await sendMailFn(payload);
+    return true;
+  }
+  if (!config.user || !config.pass) return true;
+  try {
+    const transporter = createNodemailerTransport(config);
+    await transporter.sendMail(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sendAuthSuccessEmail(
+  toEmail: string,
+  mode: "signup" | "login",
+  options?: {
+    env?: Record<string, string | undefined>;
+    sendMailFn?: (mail: MailPayload) => Promise<{ messageId?: string }>;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const config = getMailerConfig(options?.env);
+  const payload = buildAuthSuccessEmail(mode, toEmail, config);
+  const sent = await dispatchMail(payload, config, options?.sendMailFn);
+  if (!sent) {
+    return { ok: false, error: "Unable to send notification email right now." };
+  }
+  return { ok: true };
+}
+
 export async function sendPasswordResetEmail(
   toEmail: string,
   resetToken: string,
@@ -78,26 +179,21 @@ export async function sendPasswordResetEmail(
     to: toEmail.trim().toLowerCase(),
     subject: "Reset your Sabi password",
     text: `Use the following link to reset your Sabi password (valid for 15 minutes): ${resetUrl}`,
-    html: `<p>Use the following link to reset your Sabi password (valid for 15 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
+    html: renderSabiBrandHtml({
+      heading: "Reset your Sabi password.",
+      bodyPrimary: "We received a request to reset the password for your Sabi account.",
+      bodySecondary: "This password reset link is valid for 15 minutes.",
+      ctaLabel: "Reset Password",
+      ctaUrl: resetUrl,
+      securityNote: "If you did not request a password reset, you can safely ignore this email.",
+    }),
   };
-
-  if (options?.sendMailFn) {
-    await options.sendMailFn(payload);
-    return { ok: true, resetUrl };
-  }
-
-  if (!config.user || !config.pass) {
-    return { ok: true, resetUrl };
-  }
-
-  try {
-    const transporter = createNodemailerTransport(config);
-    await transporter.sendMail(payload);
-    return { ok: true, resetUrl };
-  } catch {
+  const sent = await dispatchMail(payload, config, options?.sendMailFn);
+  if (!sent) {
     return {
       ok: false,
       error: "Unable to send password reset email right now. Please try again shortly.",
     };
   }
+  return { ok: true, resetUrl };
 }
