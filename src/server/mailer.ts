@@ -128,13 +128,37 @@ export function buildAuthSuccessEmail(
   };
 }
 
+const recordedTestMails: MailPayload[] = [];
+
+export function getRecordedTestMails(): ReadonlyArray<MailPayload> {
+  return [...recordedTestMails];
+}
+
+export function clearRecordedTestMails(): void {
+  recordedTestMails.length = 0;
+}
+
+function shouldUseTestMailStub(hasExplicitEnv: boolean): boolean {
+  if (process.env.SABI_MAIL_STUB === "true") return true;
+  return process.env.NODE_ENV === "test" && !hasExplicitEnv;
+}
+
 async function dispatchMail(
   payload: MailPayload,
   config: MailerConfig,
   sendMailFn?: (mail: MailPayload) => Promise<{ messageId?: string }>,
+  hasExplicitEnv = false,
 ): Promise<boolean> {
   if (sendMailFn) {
-    await sendMailFn(payload);
+    try {
+      await sendMailFn(payload);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (shouldUseTestMailStub(hasExplicitEnv)) {
+    recordedTestMails.push(payload);
     return true;
   }
   if (!config.user || !config.pass) return true;
@@ -157,7 +181,7 @@ export async function sendAuthSuccessEmail(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const config = getMailerConfig(options?.env);
   const payload = buildAuthSuccessEmail(mode, toEmail, config);
-  const sent = await dispatchMail(payload, config, options?.sendMailFn);
+  const sent = await dispatchMail(payload, config, options?.sendMailFn, Boolean(options?.env));
   if (!sent) {
     return { ok: false, error: "Unable to send notification email right now." };
   }
@@ -188,7 +212,7 @@ export async function sendPasswordResetEmail(
       securityNote: "If you did not request a password reset, you can safely ignore this email.",
     }),
   };
-  const sent = await dispatchMail(payload, config, options?.sendMailFn);
+  const sent = await dispatchMail(payload, config, options?.sendMailFn, Boolean(options?.env));
   if (!sent) {
     return {
       ok: false,

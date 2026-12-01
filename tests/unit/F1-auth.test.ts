@@ -11,6 +11,7 @@ import {
   type UserStore,
 } from "@/server/auth";
 import { clearRecordedLogs, getRecordedLogs } from "@/server/logger";
+import { clearRecordedTestMails, getRecordedTestMails, type MailPayload } from "@/server/mailer";
 
 describe("F1 Sign-up and Login Server Logic", () => {
   let store: UserStore;
@@ -18,6 +19,7 @@ describe("F1 Sign-up and Login Server Logic", () => {
   beforeEach(() => {
     store = createInMemoryUserStore();
     clearRecordedLogs();
+    clearRecordedTestMails();
   });
 
   it("F1 creates a new user account, hashes the password, persists a Session record, and logs no PII", async () => {
@@ -38,6 +40,11 @@ describe("F1 Sign-up and Login Server Logic", () => {
       expect(
         await verifyActiveSession(result.sessionToken, { store, now, trackActivity: true }),
       ).toBe(result.user.id);
+
+      const mails = getRecordedTestMails();
+      expect(mails).toHaveLength(1);
+      expect(mails[0]?.to).toBe(plantedEmail);
+      expect(mails[0]?.subject).toBe("Welcome to Sabi — Your account is ready");
 
       const activities = await store.listUserActivities(result.user.id);
       expect(activities.map((a) => a.action)).toEqual(["signup", "session_active"]);
@@ -163,5 +170,63 @@ describe("F1 Sign-up and Login Server Logic", () => {
       });
       expect(replayVerify.ok).toBe(false);
     }
+  });
+
+  it("F1 dispatches welcome email immediately after user creation without blocking on slow or failing SMTP", async () => {
+    const dispatched: MailPayload[] = [];
+    const scheduledTasks: Promise<unknown>[] = [];
+    let releaseMail!: () => void;
+    const pendingMail = new Promise<{ messageId?: string }>((resolve) => {
+      releaseMail = () => resolve({ messageId: "msg_delayed" });
+    });
+
+    const slowSignup = await signupUser(
+      { email: "ada.slow@oauife.edu.ng", password: "StrongPassword123!" },
+      {
+        store,
+        sendMailFn: async (mail) => {
+          dispatched.push(mail);
+          return pendingMail;
+        },
+        waitUntil: (task) => {
+          scheduledTasks.push(task);
+        },
+      },
+    );
+    expect(slowSignup.ok).toBe(true);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.to).toBe("ada.slow@oauife.edu.ng");
+    expect(scheduledTasks).toHaveLength(1);
+    releaseMail();
+    await Promise.all(scheduledTasks);
+
+    const failingSignup = await signupUser(
+      { email: "bode.fail@uniben.edu.ng", password: "StrongPassword123!" },
+      {
+        store,
+        sendMailFn: async (mail) => {
+          dispatched.push(mail);
+          throw new Error("SMTP timeout");
+        },
+        waitUntil: (task) => {
+          scheduledTasks.push(task);
+        },
+      },
+    );
+    expect(failingSignup.ok).toBe(true);
+    await Promise.all(scheduledTasks);
+
+    const duplicate = await signupUser(
+      { email: "ada.slow@oauife.edu.ng", password: "StrongPassword123!" },
+      {
+        store,
+        sendMailFn: async (mail) => {
+          dispatched.push(mail);
+          return { messageId: "should_not_send" };
+        },
+      },
+    );
+    expect(duplicate.ok).toBe(false);
+    expect(dispatched).toHaveLength(2);
   });
 });
