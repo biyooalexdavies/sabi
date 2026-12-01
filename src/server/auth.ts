@@ -5,6 +5,7 @@ import {
   getDefaultUserStore,
   type UserRecord,
   type SessionRecord,
+  type ActivityRecord,
   type PasswordResetTokenRecord,
   type UserStore,
 } from "@/server/auth-store";
@@ -15,6 +16,7 @@ export {
   getDefaultUserStore,
   type UserRecord,
   type SessionRecord,
+  type ActivityRecord,
   type PasswordResetTokenRecord,
   type UserStore,
 };
@@ -105,13 +107,18 @@ export function verifySessionToken(token: string): string | null {
 async function issuePersistedSession(userId: string, store: UserStore, now: Date): Promise<string> {
   const sessionToken = createSessionToken(userId);
   const expiresAt = new Date(now.getTime() + SESSION_DURATION_MS);
-  await store.createSession({ userId, tokenHash: hashDigest(sessionToken), expiresAt });
+  await store.createSession({
+    userId,
+    tokenHash: hashDigest(sessionToken),
+    expiresAt,
+    lastActiveAt: now,
+  });
   return sessionToken;
 }
 
 export async function verifyActiveSession(
   token: string,
-  options?: { store?: UserStore; now?: () => Date },
+  options?: { store?: UserStore; now?: () => Date; trackActivity?: boolean },
 ): Promise<string | null> {
   const userId = verifySessionToken(token);
   if (!userId) return null;
@@ -125,7 +132,25 @@ export async function verifyActiveSession(
   ) {
     return null;
   }
+  await store.touchSession(session.id, currentTime);
+  if (options?.trackActivity) {
+    await store.recordActivity({ userId, action: "session_active", createdAt: currentTime });
+  }
   return userId;
+}
+
+export async function logoutSession(
+  token: string,
+  options?: { store?: UserStore; now?: () => Date },
+): Promise<boolean> {
+  const userId = verifySessionToken(token);
+  if (!userId) return false;
+  const store = options?.store ?? getDefaultUserStore();
+  const currentTime = options?.now ? options.now() : new Date();
+  await store.deleteSessionByTokenHash(hashDigest(token));
+  await store.recordActivity({ userId, action: "logout", createdAt: currentTime });
+  logEvent("auth.logout", { userId });
+  return true;
 }
 
 export async function issuePasswordResetToken(
@@ -195,6 +220,7 @@ export async function signupUser(
     passwordHash: hashPassword(checked.password),
   });
   const sessionToken = await issuePersistedSession(created.id, store, currentTime);
+  await store.recordActivity({ userId: created.id, action: "signup", createdAt: currentTime });
   logEvent("auth.signup", { userId: created.id });
   return { ok: true, user: { id: created.id, email: created.email }, sessionToken };
 }
@@ -252,6 +278,7 @@ export async function loginUser(
     await store.updateLoginState(user.id, { failedLoginAttempts: 0, lockedUntil: null });
   }
   const sessionToken = await issuePersistedSession(user.id, store, currentTime);
+  await store.recordActivity({ userId: user.id, action: "login", createdAt: currentTime });
   logEvent("auth.login", { userId: user.id });
   return { ok: true, user: { id: user.id, email: user.email }, sessionToken };
 }

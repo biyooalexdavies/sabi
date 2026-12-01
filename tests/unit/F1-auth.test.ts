@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import {
   signupUser,
   loginUser,
+  logoutSession,
   verifySessionToken,
   verifyActiveSession,
   issuePasswordResetToken,
@@ -34,7 +35,12 @@ describe("F1 Sign-up and Login Server Logic", () => {
       expect(stored).not.toBeNull();
       expect(stored?.passwordHash).not.toContain("StrongPassword123");
       expect(verifySessionToken(result.sessionToken)).toBe(result.user.id);
-      expect(await verifyActiveSession(result.sessionToken, { store, now })).toBe(result.user.id);
+      expect(
+        await verifyActiveSession(result.sessionToken, { store, now, trackActivity: true }),
+      ).toBe(result.user.id);
+
+      const activities = await store.listUserActivities(result.user.id);
+      expect(activities.map((a) => a.action)).toEqual(["signup", "session_active"]);
 
       currentTime = new Date("2027-01-01T12:00:00.000Z");
       expect(await verifyActiveSession(result.sessionToken, { store, now })).toBeNull();
@@ -74,6 +80,10 @@ describe("F1 Sign-up and Login Server Logic", () => {
       expect(await verifyActiveSession(retrySuccess.sessionToken, { store })).toBe(
         retrySuccess.user.id,
       );
+      await logoutSession(retrySuccess.sessionToken, { store });
+      expect(await verifyActiveSession(retrySuccess.sessionToken, { store })).toBeNull();
+      const activities = await store.listUserActivities(retrySuccess.user.id);
+      expect(activities.map((a) => a.action)).toEqual(["signup", "login", "logout"]);
     }
   });
 

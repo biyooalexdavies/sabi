@@ -14,6 +14,14 @@ export interface SessionRecord {
   userId: string;
   tokenHash: string;
   expiresAt: Date;
+  lastActiveAt: Date;
+}
+
+export interface ActivityRecord {
+  id: string;
+  userId: string;
+  action: string;
+  createdAt: Date;
 }
 
 export interface PasswordResetTokenRecord {
@@ -36,8 +44,17 @@ export interface UserStore {
     userId: string;
     tokenHash: string;
     expiresAt: Date;
+    lastActiveAt: Date;
   }): Promise<SessionRecord>;
   findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
+  touchSession(id: string, lastActiveAt: Date): Promise<void>;
+  deleteSessionByTokenHash(tokenHash: string): Promise<void>;
+  recordActivity(data: {
+    userId: string;
+    action: string;
+    createdAt: Date;
+  }): Promise<ActivityRecord>;
+  listUserActivities(userId: string): Promise<ActivityRecord[]>;
   createPasswordResetToken(data: {
     userId: string | null;
     email: string;
@@ -48,10 +65,44 @@ export interface UserStore {
   markPasswordResetTokenUsed(id: string, usedAt: Date): Promise<void>;
 }
 
+function createInMemorySessionMethods(
+  sessions: Map<string, SessionRecord>,
+  activities: ActivityRecord[],
+) {
+  return {
+    async createSession(data: {
+      userId: string;
+      tokenHash: string;
+      expiresAt: Date;
+      lastActiveAt: Date;
+    }) {
+      const record: SessionRecord = { id: `ses_${randomBytes(8).toString("hex")}`, ...data };
+      sessions.set(record.tokenHash, record);
+      return record;
+    },
+    findSessionByTokenHash: async (tokenHash: string) => sessions.get(tokenHash) ?? null,
+    async touchSession(id: string, lastActiveAt: Date) {
+      for (const s of sessions.values()) {
+        if (s.id === id) s.lastActiveAt = lastActiveAt;
+      }
+    },
+    async deleteSessionByTokenHash(tokenHash: string) {
+      sessions.delete(tokenHash);
+    },
+    async recordActivity(data: { userId: string; action: string; createdAt: Date }) {
+      const record: ActivityRecord = { id: `act_${randomBytes(8).toString("hex")}`, ...data };
+      activities.push(record);
+      return record;
+    },
+    listUserActivities: async (userId: string) => activities.filter((a) => a.userId === userId),
+  };
+}
+
 export function createInMemoryUserStore(): UserStore {
   const byEmail = new Map<string, UserRecord>();
   const byId = new Map<string, UserRecord>();
   const sessions = new Map<string, SessionRecord>();
+  const activities: ActivityRecord[] = [];
   const resetTokens: PasswordResetTokenRecord[] = [];
   return {
     findByEmail: async (email) => byEmail.get(email) ?? null,
@@ -66,12 +117,7 @@ export function createInMemoryUserStore(): UserStore {
       const existing = byId.get(id);
       if (existing) Object.assign(existing, data);
     },
-    async createSession(data) {
-      const record: SessionRecord = { id: `ses_${randomBytes(8).toString("hex")}`, ...data };
-      sessions.set(record.tokenHash, record);
-      return record;
-    },
-    findSessionByTokenHash: async (tokenHash) => sessions.get(tokenHash) ?? null,
+    ...createInMemorySessionMethods(sessions, activities),
     async createPasswordResetToken(data) {
       const id = `prt_${randomBytes(8).toString("hex")}`;
       const record: PasswordResetTokenRecord = { id, usedAt: null, ...data };
@@ -89,22 +135,52 @@ export function createInMemoryUserStore(): UserStore {
   };
 }
 
-type TableKey = "user" | "session" | "passwordResetToken";
+const globalForAuth = globalThis as unknown as { fallbackStore: UserStore | undefined };
 
-const globalForAuth = globalThis as unknown as {
-  fallbackStore: UserStore | undefined;
-  offlineTables: Partial<Record<TableKey, boolean>> | undefined;
-};
-
-async function tryTable<T>(key: TableKey, run: () => Promise<T>, fb: () => Promise<T>): Promise<T> {
-  const offline = (globalForAuth.offlineTables ??= {});
-  if (offline[key]) return fb();
+async function tryPrisma<T>(run: () => Promise<T>, fb: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch {
-    offline[key] = true;
     return fb();
   }
+}
+
+function buildPrismaSessionMethods(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  fb: UserStore,
+) {
+  return {
+    createSession: (data: Parameters<UserStore["createSession"]>[0]) =>
+      tryPrisma(
+        () => prisma.session.create({ data }),
+        () => fb.createSession(data),
+      ),
+    findSessionByTokenHash: (tokenHash: string) =>
+      tryPrisma(
+        () => prisma.session.findUnique({ where: { tokenHash } }),
+        () => fb.findSessionByTokenHash(tokenHash),
+      ),
+    touchSession: (id: string, lastActiveAt: Date) =>
+      tryPrisma(
+        async () => void (await prisma.session.update({ where: { id }, data: { lastActiveAt } })),
+        () => fb.touchSession(id, lastActiveAt),
+      ),
+    deleteSessionByTokenHash: (tokenHash: string) =>
+      tryPrisma(
+        async () => void (await prisma.session.deleteMany({ where: { tokenHash } })),
+        () => fb.deleteSessionByTokenHash(tokenHash),
+      ),
+    recordActivity: (data: Parameters<UserStore["recordActivity"]>[0]) =>
+      tryPrisma(
+        () => prisma.userActivity.create({ data }),
+        () => fb.recordActivity(data),
+      ),
+    listUserActivities: (userId: string) =>
+      tryPrisma(
+        () => prisma.userActivity.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+        () => fb.listUserActivities(userId),
+      ),
+  };
 }
 
 export function getDefaultUserStore(): UserStore {
@@ -115,50 +191,33 @@ export function getDefaultUserStore(): UserStore {
   const order = { createdAt: "desc" as const };
   return {
     findByEmail: (email) =>
-      tryTable(
-        "user",
+      tryPrisma(
         () => prisma.user.findUnique({ where: { email } }),
         () => fb.findByEmail(email),
       ),
     createUser: (data) =>
-      tryTable(
-        "user",
+      tryPrisma(
         () => prisma.user.create({ data }),
         () => fb.createUser(data),
       ),
     updateLoginState: (id, data) =>
-      tryTable(
-        "user",
+      tryPrisma(
         async () => void (await prisma.user.update({ where: { id }, data })),
         () => fb.updateLoginState(id, data),
       ),
-    createSession: (data) =>
-      tryTable(
-        "session",
-        () => prisma.session.create({ data }),
-        () => fb.createSession(data),
-      ),
-    findSessionByTokenHash: (tokenHash) =>
-      tryTable(
-        "session",
-        () => prisma.session.findUnique({ where: { tokenHash } }),
-        () => fb.findSessionByTokenHash(tokenHash),
-      ),
+    ...buildPrismaSessionMethods(prisma, fb),
     createPasswordResetToken: (data) =>
-      tryTable(
-        "passwordResetToken",
+      tryPrisma(
         () => prisma.passwordResetToken.create({ data }),
         () => fb.createPasswordResetToken(data),
       ),
     findLatestPasswordResetToken: (email) =>
-      tryTable(
-        "passwordResetToken",
+      tryPrisma(
         () => prisma.passwordResetToken.findFirst({ where: { email }, orderBy: order }),
         () => fb.findLatestPasswordResetToken(email),
       ),
     markPasswordResetTokenUsed: (id, usedAt) =>
-      tryTable(
-        "passwordResetToken",
+      tryPrisma(
         async () =>
           void (await prisma.passwordResetToken.update({ where: { id }, data: { usedAt } })),
         () => fb.markPasswordResetTokenUsed(id, usedAt),
