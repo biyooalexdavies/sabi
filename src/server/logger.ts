@@ -1,5 +1,10 @@
 export type LogEventName =
-  "auth.signup" | "auth.login" | "auth.login_failed" | "auth.locked" | "auth.logout";
+  | "auth.signup"
+  | "auth.login"
+  | "auth.login_failed"
+  | "auth.locked"
+  | "auth.logout"
+  | "auth.rate_limited";
 
 export interface LogEntry {
   event: LogEventName;
@@ -13,6 +18,7 @@ const ALLOWED_EVENTS: ReadonlySet<LogEventName> = new Set<LogEventName>([
   "auth.login_failed",
   "auth.locked",
   "auth.logout",
+  "auth.rate_limited",
 ]);
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
