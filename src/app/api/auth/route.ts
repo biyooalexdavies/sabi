@@ -6,15 +6,34 @@ import {
   logoutSession,
   verifyActiveSession,
   issuePasswordResetToken,
+  verifyPasswordResetToken,
 } from "@/server/auth";
+import {
+  checkAuthRateLimit,
+  extractClientIp,
+  type RateLimitedAuthAction,
+} from "@/server/rate-limit";
 
 const SESSION_COOKIE_NAME = "sabi_session";
 
 const authActionPayloadSchema = z.object({
-  action: z.enum(["signup", "login", "forgot-password", "logout"]),
+  action: z.enum(["signup", "login", "forgot-password", "reset-password", "logout"]),
   email: z.string().optional(),
   password: z.string().optional(),
+  token: z.string().optional(),
 });
+
+async function enforceRateLimit(
+  request: Request,
+  action: RateLimitedAuthAction,
+): Promise<NextResponse | null> {
+  const decision = await checkAuthRateLimit(action, extractClientIp(request.headers));
+  if (decision.allowed) return null;
+  return NextResponse.json(
+    { ok: false, error: decision.error },
+    { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds) } },
+  );
+}
 
 function extractSessionCookie(request: Request): string | null {
   const header = request.headers.get("cookie") ?? "";
@@ -42,6 +61,17 @@ async function handleForgotPassword(rawEmail: string): Promise<NextResponse> {
   );
 }
 
+async function handleResetPassword(rawEmail: string, rawToken: string): Promise<NextResponse> {
+  const verified = await verifyPasswordResetToken(rawEmail, rawToken);
+  if (!verified.ok) {
+    return NextResponse.json({ ok: false, error: verified.error }, { status: 400 });
+  }
+  return NextResponse.json(
+    { ok: true, message: "Your password reset token is verified. Please log in." },
+    { status: 200 },
+  );
+}
+
 async function handleLogout(request: Request): Promise<NextResponse> {
   const token = extractSessionCookie(request);
   if (token) {
@@ -58,6 +88,8 @@ async function handleLogout(request: Request): Promise<NextResponse> {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const blocked = await enforceRateLimit(request, "session-check");
+  if (blocked) return blocked;
   const token = extractSessionCookie(request);
   if (!token) {
     return NextResponse.json({ ok: true, authenticated: false }, { status: 200 });
@@ -77,7 +109,9 @@ function scheduleBackgroundTask(task: Promise<unknown>): void {
   }
 }
 
-export async function POST(request: Request): Promise<NextResponse> {
+async function parseAuthPayload(
+  request: Request,
+): Promise<z.infer<typeof authActionPayloadSchema> | NextResponse> {
   let body: unknown;
   try {
     body = await request.json();
@@ -87,7 +121,6 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: 400 },
     );
   }
-
   const parsed = authActionPayloadSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -95,19 +128,28 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: 400 },
     );
   }
-  if (parsed.data.action === "logout") return handleLogout(request);
-  if (parsed.data.action === "forgot-password") {
-    return handleForgotPassword(parsed.data.email ?? "");
+  return parsed.data;
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const payload = await parseAuthPayload(request);
+  if (payload instanceof NextResponse) return payload;
+  if (payload.action === "logout") return handleLogout(request);
+
+  const blocked = await enforceRateLimit(request, payload.action);
+  if (blocked) return blocked;
+  if (payload.action === "forgot-password") return handleForgotPassword(payload.email ?? "");
+  if (payload.action === "reset-password") {
+    return handleResetPassword(payload.email ?? "", payload.token ?? "");
   }
 
   const result =
-    parsed.data.action === "signup"
-      ? await signupUser(parsed.data, { waitUntil: scheduleBackgroundTask })
-      : await loginUser(parsed.data);
+    payload.action === "signup"
+      ? await signupUser(payload, { waitUntil: scheduleBackgroundTask })
+      : await loginUser(payload);
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
   }
-
   const response = NextResponse.json({ ok: true, user: result.user }, { status: 200 });
   response.cookies.set(SESSION_COOKIE_NAME, result.sessionToken, {
     httpOnly: true,

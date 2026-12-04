@@ -33,6 +33,7 @@ export default defineConfig({
         ),
       ),
       SABI_MAIL_STUB: "true",
+      SABI_DISABLE_RATE_LIMIT: "true",
     },
   },
 });
