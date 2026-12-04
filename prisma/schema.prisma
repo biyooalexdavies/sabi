@@ -58,3 +58,13 @@ model PasswordResetToken {
   @@index([email])
   @@map("password_reset_tokens")
 }
+
+model AuthRateLimit {
+  keyHash     String   @id
+  count       Int
+  windowStart DateTime
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+  @@map("auth_rate_limits")
+}
