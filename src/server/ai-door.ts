@@ -36,6 +36,12 @@ export interface GroundingSourceCandidate {
   url: string;
 }
 
+export interface GroundingExtract {
+  searchQueries: string[];
+  sources: GroundingSourceCandidate[];
+  searchEntryPointHtml: string | null;
+}
+
 export type AiDoorResult =
   | {
       ok: true;
@@ -44,8 +50,20 @@ export type AiDoorResult =
       text: string;
       searchQueries: string[];
       sources: GroundingSourceCandidate[];
+      searchEntryPointHtml: string | null;
     }
   | { ok: false; error: string };
+
+export type AiStreamEvent =
+  | { type: "delta"; text: string }
+  | {
+      type: "complete";
+      tier: AiModelTier;
+      model: string;
+      text: string;
+      grounding: GroundingExtract;
+    }
+  | { type: "error"; error: string };
 
 // TODO-confirm (issue I6): owner to decide whether in-question email/phone stripping stays permanent.
 export function stripContactDetails(text: string): string {
@@ -86,12 +104,10 @@ export function buildApprovedGeminiPayload(
   };
 }
 
-function extractGroundingData(response: GenerateContentResponse): {
-  searchQueries: string[];
-  sources: GroundingSourceCandidate[];
-} {
+function extractGroundingData(response: GenerateContentResponse): GroundingExtract {
   const metadata = response.candidates?.[0]?.groundingMetadata;
   const searchQueries = metadata?.webSearchQueries ?? [];
+  const searchEntryPointHtml = metadata?.searchEntryPoint?.renderedContent ?? null;
   const sources: GroundingSourceCandidate[] = [];
   for (const chunk of metadata?.groundingChunks ?? []) {
     if (chunk.web?.uri) {
@@ -101,7 +117,24 @@ function extractGroundingData(response: GenerateContentResponse): {
       });
     }
   }
-  return { searchQueries, sources };
+  return { searchQueries, sources, searchEntryPointHtml };
+}
+
+function mergeGrounding(acc: GroundingExtract, next: GroundingExtract): GroundingExtract {
+  const querySet = new Set([...acc.searchQueries, ...next.searchQueries]);
+  const seenUrls = new Set(acc.sources.map((s) => s.url));
+  const sources = [...acc.sources];
+  for (const source of next.sources) {
+    if (!seenUrls.has(source.url)) {
+      seenUrls.add(source.url);
+      sources.push(source);
+    }
+  }
+  return {
+    searchQueries: [...querySet],
+    sources,
+    searchEntryPointHtml: next.searchEntryPointHtml ?? acc.searchEntryPointHtml,
+  };
 }
 
 function validateAiDoorInput(
@@ -119,6 +152,24 @@ function validateAiDoorInput(
   return { ok: false, error: "Please enter a valid study question and try again." };
 }
 
+function prepareAiCall(
+  rawInput: unknown,
+  env?: Record<string, string | undefined>,
+):
+  | { ok: true; userId: string; apiKey: string; tier: AiModelTier; payload: ApprovedAiPayload }
+  | { ok: false; error: string } {
+  const checked = validateAiDoorInput(rawInput);
+  if (!checked.ok) return checked;
+  try {
+    const apiKey = requireGeminiApiKey(env);
+    const { tier, payload } = buildApprovedGeminiPayload(checked.data, env);
+    return { ok: true, userId: checked.data.userId, apiKey, tier, payload };
+  } catch {
+    logEvent("ai.failed", { userId: checked.data.userId });
+    return { ok: false, error: "Sabi AI is unavailable right now. Please try again later." };
+  }
+}
+
 export async function generateGroundedAnswer(
   rawInput: unknown,
   options?: {
@@ -126,37 +177,78 @@ export async function generateGroundedAnswer(
     generateContentFn?: (payload: ApprovedAiPayload) => Promise<GenerateContentResponse>;
   },
 ): Promise<AiDoorResult> {
-  const checked = validateAiDoorInput(rawInput);
-  if (!checked.ok) return checked;
-
-  let apiKey: string;
-  try {
-    apiKey = requireGeminiApiKey(options?.env);
-  } catch {
-    logEvent("ai.failed", { userId: checked.data.userId });
-    return { ok: false, error: "Sabi AI is unavailable right now. Please try again later." };
-  }
-
-  const { tier, payload } = buildApprovedGeminiPayload(checked.data, options?.env);
-  logEvent("ai.requested", { userId: checked.data.userId });
+  const prep = prepareAiCall(rawInput, options?.env);
+  if (!prep.ok) return prep;
+  logEvent("ai.requested", { userId: prep.userId });
 
   try {
     const response = options?.generateContentFn
-      ? await options.generateContentFn(payload)
-      : await new GoogleGenAI({ apiKey }).models.generateContent(payload);
-    const { searchQueries, sources } = extractGroundingData(response);
+      ? await options.generateContentFn(prep.payload)
+      : await new GoogleGenAI({ apiKey: prep.apiKey }).models.generateContent(prep.payload);
+    const { searchQueries, sources, searchEntryPointHtml } = extractGroundingData(response);
     return {
       ok: true,
-      tier,
-      model: payload.model,
+      tier: prep.tier,
+      model: prep.payload.model,
       text: response.text ?? "",
       searchQueries,
       sources,
+      searchEntryPointHtml,
     };
   } catch {
-    logEvent("ai.failed", { userId: checked.data.userId });
+    logEvent("ai.failed", { userId: prep.userId });
     return {
       ok: false,
+      error: "We could not generate an answer right now. Please retry; no Energy was charged.",
+    };
+  }
+}
+
+export async function* streamGroundedAnswer(
+  rawInput: unknown,
+  options?: {
+    env?: Record<string, string | undefined>;
+    generateContentStreamFn?: (
+      payload: ApprovedAiPayload,
+    ) => AsyncIterable<GenerateContentResponse> | Promise<AsyncIterable<GenerateContentResponse>>;
+  },
+): AsyncGenerator<AiStreamEvent> {
+  const prep = prepareAiCall(rawInput, options?.env);
+  if (!prep.ok) {
+    yield { type: "error", error: prep.error };
+    return;
+  }
+  logEvent("ai.requested", { userId: prep.userId });
+
+  try {
+    const stream = options?.generateContentStreamFn
+      ? await options.generateContentStreamFn(prep.payload)
+      : await new GoogleGenAI({ apiKey: prep.apiKey }).models.generateContentStream(prep.payload);
+    let fullText = "";
+    let grounding: GroundingExtract = {
+      searchQueries: [],
+      sources: [],
+      searchEntryPointHtml: null,
+    };
+
+    for await (const chunk of stream) {
+      if (chunk.text) {
+        fullText += chunk.text;
+        yield { type: "delta", text: chunk.text };
+      }
+      grounding = mergeGrounding(grounding, extractGroundingData(chunk));
+    }
+    yield {
+      type: "complete",
+      tier: prep.tier,
+      model: prep.payload.model,
+      text: fullText,
+      grounding,
+    };
+  } catch {
+    logEvent("ai.failed", { userId: prep.userId });
+    yield {
+      type: "error",
       error: "We could not generate an answer right now. Please retry; no Energy was charged.",
     };
   }

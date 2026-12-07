@@ -4,7 +4,7 @@ import { getPrismaClient } from "@/server/db";
 import { logEvent } from "@/server/logger";
 
 export type RateLimitedAuthAction =
-  "login" | "signup" | "forgot-password" | "reset-password" | "session-check";
+  "login" | "signup" | "forgot-password" | "reset-password" | "session-check" | "chat";
 
 export interface RateLimitRule {
   max: number;
@@ -17,6 +17,7 @@ export const AUTH_RATE_LIMIT_POLICY: Record<RateLimitedAuthAction, RateLimitRule
   "forgot-password": { max: 5, windowMs: 15 * 60 * 1000 },
   "reset-password": { max: 10, windowMs: 15 * 60 * 1000 },
   "session-check": { max: 60, windowMs: 60 * 1000 },
+  chat: { max: 30, windowMs: 15 * 60 * 1000 },
 };
 
 export interface RateLimitBucket {
