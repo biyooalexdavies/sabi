@@ -140,4 +140,39 @@ describe("F3 Q12 AI Door Privacy and Routing", () => {
       expect(outage.error).not.toContain("ECONNRESET");
     }
   });
+
+  it("E6 K12 falls back to ungrounded flash when research or Search grounding quota fails", async () => {
+    const attemptModels: string[] = [];
+    const fallbackRes = await generateGroundedAnswer(
+      { userId: "usr_4", question: "What is inflation?", mode: "research" },
+      {
+        env: {
+          GEMINI_API_KEY: "test-key",
+          GEMINI_MODEL_FLASH: "gemini-3.6-flash",
+          GEMINI_MODEL_LONG: "gemini-3.8-flash",
+        },
+        generateContentFn: async (payload) => {
+          attemptModels.push(`${payload.model}:${payload.config.tools ? "search" : "plain"}`);
+          if (payload.config.tools) {
+            throw new Error("429 RESOURCE_EXHAUSTED");
+          }
+          return {
+            text: "Inflation is a sustained rise in general prices.",
+          } as GenerateContentResponse;
+        },
+      },
+    );
+
+    expect(attemptModels).toEqual([
+      "gemini-3.8-flash:search",
+      "gemini-3.6-flash:search",
+      "gemini-3.6-flash:plain",
+    ]);
+    expect(fallbackRes.ok).toBe(true);
+    if (fallbackRes.ok) {
+      expect(fallbackRes.model).toBe("gemini-3.6-flash");
+      expect(fallbackRes.sources).toEqual([]);
+      expect(fallbackRes.text).toContain("Inflation");
+    }
+  });
 });
