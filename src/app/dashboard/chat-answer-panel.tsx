@@ -1,0 +1,234 @@
+"use client";
+
+import Link from "next/link";
+import {
+  FREE_DAILY_ENERGY,
+  PHOTO_ENERGY_COST,
+  QUESTION_ENERGY_COST,
+  RESEARCH_ENERGY_COST,
+  type DashboardViewId,
+} from "./dashboard-state";
+import styles from "./dashboard.module.css";
+
+interface SectionMeta {
+  heading: string;
+  summary: string;
+  details: ReadonlyArray<string>;
+}
+
+const SECTION_PANELS: Record<Exclude<DashboardViewId, "chat" | "research">, SectionMeta> = {
+  history: {
+    heading: "Chat history",
+    summary: "Past chats are stored for 90 days so you can revisit explanations before exams.",
+    details: ["[No past chats yet]", "Ask your first course question to start a 90-day history."],
+  },
+  saved: {
+    heading: "Saved answers",
+    summary: "Save useful explanations and APA 7th edition reference lists for quick revision.",
+    details: ["[No saved answers yet]", "Shared read-only links appear here once created."],
+  },
+  energy: {
+    heading: "Energy and daily plan",
+    summary: `Free student accounts receive ${FREE_DAILY_ENERGY} Energy at 00:00 West Africa Time each day.`,
+    details: [
+      `Course question: ${QUESTION_ENERGY_COST} Energy`,
+      `Research task: ${RESEARCH_ENERGY_COST} Energy`,
+      `Photo question: ${PHOTO_ENERGY_COST} Energy`,
+      "Simpler / More detail rewrite: 0 Energy (up to 2 per answer)",
+    ],
+  },
+  settings: {
+    heading: "Settings",
+    summary: "Manage low-data mode and review how Sabi handles your study data.",
+    details: [
+      "Low-data mode sends text only with no animations or extra assets.",
+      "Course profile editing (university, department, level) connects in F2.",
+    ],
+  },
+};
+
+export function SectionPanelView(props: {
+  view: Exclude<DashboardViewId, "chat" | "research">;
+  lowDataMode: boolean;
+  onToggleLowData: () => void;
+  onBackToChat: () => void;
+}) {
+  const panel = SECTION_PANELS[props.view];
+  return (
+    <main className={styles.chatContent}>
+      <section className={styles.panelCard} aria-label={panel.heading}>
+        <h2 style={{ fontSize: "var(--font-size-xl)" }}>{panel.heading}</h2>
+        <p style={{ fontSize: "var(--font-size-sm)" }}>{panel.summary}</p>
+        <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-sm)" }}>
+          {panel.details.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <div className={styles.modeGroup}>
+          {props.view === "settings" && (
+            <button
+              type="button"
+              className="button-secondary"
+              aria-pressed={props.lowDataMode}
+              onClick={props.onToggleLowData}
+            >
+              Low-data mode: {props.lowDataMode ? "On" : "Off"}
+            </button>
+          )}
+          <button type="button" className="button-primary" onClick={props.onBackToChat}>
+            Back to Ask Sabi
+          </button>
+        </div>
+        {props.view === "settings" && (
+          <p style={{ fontSize: "var(--font-size-xs)" }}>
+            <Link href="/privacy" style={{ textDecoration: "underline" }}>
+              Privacy Policy
+            </Link>{" "}
+            ·{" "}
+            <Link href="/terms" style={{ textDecoration: "underline" }}>
+              Terms of Service
+            </Link>
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}
+
+export interface VerifiedSourceView {
+  title: string;
+  url: string;
+  label: string;
+  apaCitation: string;
+}
+
+export interface ChatExchangeState {
+  question: string;
+  answer: string;
+  confidenceLabel: string | null;
+  sources: VerifiedSourceView[];
+  sourcesLoading: boolean;
+  isStreaming: boolean;
+  error: string | null;
+}
+
+interface ParsedChatFrame {
+  type: "delta" | "done" | "error";
+  text?: string;
+  confidenceLabel?: string;
+  sources?: VerifiedSourceView[];
+  error?: string;
+}
+
+function applyChatFrame(
+  prev: ChatExchangeState | null,
+  frame: ParsedChatFrame,
+): ChatExchangeState | null {
+  if (!prev) return prev;
+  if (frame.type === "delta" && frame.text) {
+    return { ...prev, answer: prev.answer + frame.text };
+  }
+  if (frame.type === "done") {
+    return {
+      ...prev,
+      isStreaming: false,
+      sourcesLoading: false,
+      confidenceLabel: frame.confidenceLabel ?? "Not sure",
+      sources: frame.sources ?? [],
+    };
+  }
+  if (frame.type === "error") {
+    return { ...prev, isStreaming: false, sourcesLoading: false, error: frame.error ?? null };
+  }
+  return prev;
+}
+
+export async function requestChatStream(
+  question: string,
+  mode: "ask" | "research",
+  onUpdate: (updater: (prev: ChatExchangeState | null) => ChatExchangeState | null) => void,
+): Promise<boolean> {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, mode, stream: true }),
+  });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    const msg = data?.error ?? "Unable to answer right now. Please try again.";
+    onUpdate((p) => (p ? { ...p, isStreaming: false, sourcesLoading: false, error: msg } : p));
+    return false;
+  }
+  if (!response.body) throw new Error("Missing response body.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const frame = JSON.parse(line) as ParsedChatFrame;
+      onUpdate((prev) => applyChatFrame(prev, frame));
+    }
+  }
+  return true;
+}
+
+export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: () => void }) {
+  const { exchange } = props;
+  return (
+    <section className={styles.panelCard} aria-label="Sabi answer">
+      <p style={{ fontSize: "var(--font-size-xs)", fontWeight: 600 }}>
+        Question: {exchange.question}
+      </p>
+      {exchange.error ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+          <p role="alert" className={styles.banner}>
+            {exchange.error}
+          </p>
+          <button type="button" className="button-secondary" onClick={props.onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        <>
+          <p style={{ whiteSpace: "pre-wrap", fontSize: "var(--font-size-base)" }}>
+            {exchange.answer || (exchange.isStreaming ? "Thinking..." : "")}
+          </p>
+          {exchange.sourcesLoading ? (
+            <p role="status" className={styles.charCount}>
+              Sources loading
+            </p>
+          ) : (
+            exchange.confidenceLabel && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+                <span className={styles.statusChip}>{exchange.confidenceLabel}</span>
+                {exchange.sources.length > 0 && (
+                  <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-xs)" }}>
+                    {exchange.sources.map((src) => (
+                      <li key={src.url}>
+                        <strong>{src.label}:</strong>{" "}
+                        <a
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ textDecoration: "underline" }}
+                        >
+                          {src.apaCitation}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )
+          )}
+        </>
+      )}
+    </section>
+  );
+}
