@@ -6,7 +6,11 @@ import {
   selectModelTier,
   type AiModelTier,
 } from "@/config/ai";
-import { F3_MAX_QUESTION_CHARS, Q6_MAX_ANSWER_WORDS } from "@/server/limits";
+import {
+  F3_MAX_QUESTION_CHARS,
+  Q1_COMPLETE_ANSWER_TIMEOUT_MS,
+  Q6_MAX_ANSWER_WORDS,
+} from "@/server/limits";
 import { logEvent } from "@/server/logger";
 
 const EMAIL_IN_TEXT_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -27,7 +31,7 @@ export interface ApprovedAiPayload {
   contents: string;
   config: {
     systemInstruction: string;
-    tools: Array<{ googleSearch: Record<string, never> }>;
+    tools?: Array<{ googleSearch: Record<string, never> }>;
   };
 }
 
@@ -43,15 +47,7 @@ export interface GroundingExtract {
 }
 
 export type AiDoorResult =
-  | {
-      ok: true;
-      tier: AiModelTier;
-      model: string;
-      text: string;
-      searchQueries: string[];
-      sources: GroundingSourceCandidate[];
-      searchEntryPointHtml: string | null;
-    }
+  | ({ ok: true; tier: AiModelTier; model: string; text: string } & GroundingExtract)
   | { ok: false; error: string };
 
 export type AiStreamEvent =
@@ -79,9 +75,7 @@ function buildSystemInstruction(input: ValidatedAiInput): string {
     "Never invent academic references or DOIs.",
   ];
   if (input.level) parts.push(`Match vocabulary to ${input.level} undergraduate level.`);
-  if (input.department) {
-    parts.push(`Course context: ${stripContactDetails(input.department)}.`);
-  }
+  if (input.department) parts.push(`Course context: ${stripContactDetails(input.department)}.`);
   return parts.join(" ");
 }
 
@@ -96,10 +90,7 @@ export function buildApprovedGeminiPayload(
     payload: {
       model,
       contents: stripContactDetails(input.question),
-      config: {
-        systemInstruction: buildSystemInstruction(input),
-        tools: [{ googleSearch: {} }],
-      },
+      config: { systemInstruction: buildSystemInstruction(input), tools: [{ googleSearch: {} }] },
     },
   };
 }
@@ -110,12 +101,8 @@ function extractGroundingData(response: GenerateContentResponse): GroundingExtra
   const searchEntryPointHtml = metadata?.searchEntryPoint?.renderedContent ?? null;
   const sources: GroundingSourceCandidate[] = [];
   for (const chunk of metadata?.groundingChunks ?? []) {
-    if (chunk.web?.uri) {
-      sources.push({
-        title: chunk.web.title ?? chunk.web.uri,
-        url: chunk.web.uri,
-      });
-    }
+    if (chunk.web?.uri)
+      sources.push({ title: chunk.web.title ?? chunk.web.uri, url: chunk.web.uri });
   }
   return { searchQueries, sources, searchEntryPointHtml };
 }
@@ -152,18 +139,53 @@ function validateAiDoorInput(
   return { ok: false, error: "Please enter a valid study question and try again." };
 }
 
+interface PreparedCall {
+  userId: string;
+  apiKey: string;
+  attempts: Array<{ tier: AiModelTier; payload: ApprovedAiPayload }>;
+}
+
+function buildAttemptPlan(
+  data: ValidatedAiInput,
+  env?: Record<string, string | undefined>,
+): Array<{ tier: AiModelTier; payload: ApprovedAiPayload }> {
+  const primary = buildApprovedGeminiPayload(data, env);
+  const flashModel = getModelIdForTier("flash", env);
+  const plan = [primary];
+  if (primary.tier === "long") {
+    plan.push({ tier: "flash", payload: { ...primary.payload, model: flashModel } });
+  }
+  plan.push({
+    tier: "flash",
+    payload: {
+      model: flashModel,
+      contents: primary.payload.contents,
+      config: { systemInstruction: primary.payload.config.systemInstruction },
+    },
+  });
+  return plan;
+}
+
+function createGenAiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      timeout: Q1_COMPLETE_ANSWER_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
+    },
+  });
+}
+
 function prepareAiCall(
   rawInput: unknown,
   env?: Record<string, string | undefined>,
-):
-  | { ok: true; userId: string; apiKey: string; tier: AiModelTier; payload: ApprovedAiPayload }
-  | { ok: false; error: string } {
+): ({ ok: true } & PreparedCall) | { ok: false; error: string } {
   const checked = validateAiDoorInput(rawInput);
   if (!checked.ok) return checked;
   try {
     const apiKey = requireGeminiApiKey(env);
-    const { tier, payload } = buildApprovedGeminiPayload(checked.data, env);
-    return { ok: true, userId: checked.data.userId, apiKey, tier, payload };
+    const attempts = buildAttemptPlan(checked.data, env);
+    return { ok: true, userId: checked.data.userId, apiKey, attempts };
   } catch {
     logEvent("ai.failed", { userId: checked.data.userId });
     return { ok: false, error: "Sabi AI is unavailable right now. Please try again later." };
@@ -180,28 +202,32 @@ export async function generateGroundedAnswer(
   const prep = prepareAiCall(rawInput, options?.env);
   if (!prep.ok) return prep;
   logEvent("ai.requested", { userId: prep.userId });
+  const client = options?.generateContentFn ? null : createGenAiClient(prep.apiKey);
 
-  try {
-    const response = options?.generateContentFn
-      ? await options.generateContentFn(prep.payload)
-      : await new GoogleGenAI({ apiKey: prep.apiKey }).models.generateContent(prep.payload);
-    const { searchQueries, sources, searchEntryPointHtml } = extractGroundingData(response);
-    return {
-      ok: true,
-      tier: prep.tier,
-      model: prep.payload.model,
-      text: response.text ?? "",
-      searchQueries,
-      sources,
-      searchEntryPointHtml,
-    };
-  } catch {
-    logEvent("ai.failed", { userId: prep.userId });
-    return {
-      ok: false,
-      error: "We could not generate an answer right now. Please retry; no Energy was charged.",
-    };
+  for (const attempt of prep.attempts) {
+    try {
+      const response = options?.generateContentFn
+        ? await options.generateContentFn(attempt.payload)
+        : await client!.models.generateContent(attempt.payload);
+      const { searchQueries, sources, searchEntryPointHtml } = extractGroundingData(response);
+      return {
+        ok: true,
+        tier: attempt.tier,
+        model: attempt.payload.model,
+        text: response.text ?? "",
+        searchQueries,
+        sources,
+        searchEntryPointHtml,
+      };
+    } catch {
+      // Fall back across model/grounding tiers before returning E16 outage error
+    }
   }
+  logEvent("ai.failed", { userId: prep.userId });
+  return {
+    ok: false,
+    error: "We could not generate an answer right now. Please retry; no Energy was charged.",
+  };
 }
 
 export async function* streamGroundedAnswer(
@@ -219,37 +245,43 @@ export async function* streamGroundedAnswer(
     return;
   }
   logEvent("ai.requested", { userId: prep.userId });
+  const client = options?.generateContentStreamFn ? null : createGenAiClient(prep.apiKey);
 
-  try {
-    const stream = options?.generateContentStreamFn
-      ? await options.generateContentStreamFn(prep.payload)
-      : await new GoogleGenAI({ apiKey: prep.apiKey }).models.generateContentStream(prep.payload);
-    let fullText = "";
-    let grounding: GroundingExtract = {
-      searchQueries: [],
-      sources: [],
-      searchEntryPointHtml: null,
-    };
-
-    for await (const chunk of stream) {
-      if (chunk.text) {
-        fullText += chunk.text;
-        yield { type: "delta", text: chunk.text };
+  for (const attempt of prep.attempts) {
+    let emitted = false;
+    try {
+      const stream = options?.generateContentStreamFn
+        ? await options.generateContentStreamFn(attempt.payload)
+        : await client!.models.generateContentStream(attempt.payload);
+      let fullText = "";
+      let grounding: GroundingExtract = {
+        searchQueries: [],
+        sources: [],
+        searchEntryPointHtml: null,
+      };
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          emitted = true;
+          fullText += chunk.text;
+          yield { type: "delta", text: chunk.text };
+        }
+        grounding = mergeGrounding(grounding, extractGroundingData(chunk));
       }
-      grounding = mergeGrounding(grounding, extractGroundingData(chunk));
+      yield {
+        type: "complete",
+        tier: attempt.tier,
+        model: attempt.payload.model,
+        text: fullText,
+        grounding,
+      };
+      return;
+    } catch {
+      if (emitted) break;
     }
-    yield {
-      type: "complete",
-      tier: prep.tier,
-      model: prep.payload.model,
-      text: fullText,
-      grounding,
-    };
-  } catch {
-    logEvent("ai.failed", { userId: prep.userId });
-    yield {
-      type: "error",
-      error: "We could not generate an answer right now. Please retry; no Energy was charged.",
-    };
   }
+  logEvent("ai.failed", { userId: prep.userId });
+  yield {
+    type: "error",
+    error: "We could not generate an answer right now. Please retry; no Energy was charged.",
+  };
 }
