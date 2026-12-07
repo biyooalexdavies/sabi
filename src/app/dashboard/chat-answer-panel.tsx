@@ -8,6 +8,7 @@ import {
   RESEARCH_ENERGY_COST,
   type DashboardViewId,
 } from "./dashboard-state";
+import { parseAnswerBlocks, parseInlineEmphasis } from "./format-chat-blocks";
 import styles from "./dashboard.module.css";
 
 interface SectionMeta {
@@ -178,6 +179,59 @@ export async function requestChatStream(
   return true;
 }
 
+function renderInlineSegments(text: string) {
+  return parseInlineEmphasis(text).map((seg, idx) =>
+    seg.emphasized ? (
+      <strong key={idx} className={styles.answerEmphasis}>
+        {seg.text}
+      </strong>
+    ) : (
+      <span key={idx}>{seg.text}</span>
+    ),
+  );
+}
+
+function FormattedAnswerBody({ text, isStreaming }: { text: string; isStreaming: boolean }) {
+  if (!text) {
+    return <p className={styles.answerParagraph}>{isStreaming ? "Thinking..." : ""}</p>;
+  }
+  const blocks = parseAnswerBlocks(text);
+  return (
+    <div className={styles.answerBody}>
+      {blocks.map((block, index) => {
+        if (block.type === "title") {
+          return (
+            <h2 key={index} className={styles.answerTitle}>
+              {renderInlineSegments(block.text)}
+            </h2>
+          );
+        }
+        if (block.type === "heading") {
+          return (
+            <h3 key={index} className={styles.answerHeading}>
+              {renderInlineSegments(block.text)}
+            </h3>
+          );
+        }
+        if (block.type === "numbered-list") {
+          return (
+            <ol key={index} className={styles.answerList}>
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx}>{renderInlineSegments(item)}</li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={index} className={styles.answerParagraph}>
+            {renderInlineSegments(block.text)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: () => void }) {
   const { exchange } = props;
   return (
@@ -196,9 +250,7 @@ export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: 
         </div>
       ) : (
         <>
-          <p style={{ whiteSpace: "pre-wrap", fontSize: "var(--font-size-base)" }}>
-            {exchange.answer || (exchange.isStreaming ? "Thinking..." : "")}
-          </p>
+          <FormattedAnswerBody text={exchange.answer} isStreaming={exchange.isStreaming} />
           {exchange.sourcesLoading ? (
             <p role="status" className={styles.charCount}>
               Sources loading

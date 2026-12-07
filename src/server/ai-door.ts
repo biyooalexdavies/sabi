@@ -68,11 +68,21 @@ export function stripContactDetails(text: string): string {
     .replace(PHONE_IN_TEXT_PATTERN, "[redacted-phone]");
 }
 
+export function sanitizeChatText(text: string): string {
+  return text
+    .replace(/(\d)[\u2014\u2013](\d)/g, "$1-$2")
+    .replace(/ *[\u2014\u2013] */g, ", ")
+    .replace(/\*+/g, "");
+}
+
 function buildSystemInstruction(input: ValidatedAiInput): string {
   const parts = [
     "You are Sabi, a Nigerian undergraduate study assistant.",
     `Keep explanations clear, accurate, and within ${Q6_MAX_ANSWER_WORDS} words.`,
     "Never invent academic references or DOIs.",
+    "Start directly with the # Title. Do not write greetings, filler, or closing remarks.",
+    "Never use asterisk (*) characters anywhere and never use em dashes or en dashes.",
+    "Always use standard paragraph format with # Title, ## Headings, body paragraphs, __emphasis__ for key terms, and numbered lists (1., 2., 3.) where listing items or steps.",
   ];
   if (input.level) parts.push(`Match vocabulary to ${input.level} undergraduate level.`);
   if (input.department) parts.push(`Course context: ${stripContactDetails(input.department)}.`);
@@ -214,7 +224,7 @@ export async function generateGroundedAnswer(
         ok: true,
         tier: attempt.tier,
         model: attempt.payload.model,
-        text: response.text ?? "",
+        text: sanitizeChatText(response.text ?? ""),
         searchQueries,
         sources,
         searchEntryPointHtml,
@@ -262,8 +272,9 @@ export async function* streamGroundedAnswer(
       for await (const chunk of stream) {
         if (chunk.text) {
           emitted = true;
-          fullText += chunk.text;
-          yield { type: "delta", text: chunk.text };
+          const cleanDelta = sanitizeChatText(chunk.text);
+          fullText += cleanDelta;
+          yield { type: "delta", text: cleanDelta };
         }
         grounding = mergeGrounding(grounding, extractGroundingData(chunk));
       }
