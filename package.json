@@ -16,6 +16,7 @@
     "prisma:migrate:create": "prisma migrate dev --create-only"
   },
   "dependencies": {
+    "@google/genai": "^3.7.0",
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
     "dotenv": "^16.4.7",
