@@ -1,13 +1,40 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import {
+  resolveAiRoute,
+  type AiProviderId,
+  type AiRouteDecision,
+  type QuestionComplexity,
+  type RoutingMode,
+} from "@/config/ai";
 
 export type DashboardViewId = "chat" | "research" | "history" | "saved" | "energy" | "settings";
 export type StudyMode = "ask" | "research";
-export type AiProvider = "gemini" | "deepseek";
+export type AiProvider = RoutingMode;
 
 export function getChatApiEndpoint(provider: AiProvider): string {
-  return provider === "deepseek" ? "/api/chat/deepseek" : "/api/chat";
+  if (provider === "deepseek") return "/api/chat/deepseek";
+  if (provider === "gemini") return "/api/chat";
+  return "/api/chat/auto";
+}
+
+export function previewRouteDecision(
+  question: string,
+  mode: StudyMode,
+  provider: AiProvider,
+): AiRouteDecision {
+  return resolveAiRoute({ mode, question, routingMode: provider });
+}
+
+export function formatRouteLabel(params: {
+  provider: AiProviderId;
+  complexity: QuestionComplexity;
+  model: string;
+}): string {
+  const providerName = params.provider === "deepseek" ? "DeepSeek" : "Gemini";
+  const complexityName = params.complexity === "complex" ? "Complex" : "Easy";
+  return `${complexityName} -> ${providerName} (${params.model})`;
 }
 
 export const MAX_QUESTION_CHARS = 2000;

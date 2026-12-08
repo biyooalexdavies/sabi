@@ -6,10 +6,12 @@ import {
   PHOTO_ENERGY_COST,
   QUESTION_ENERGY_COST,
   RESEARCH_ENERGY_COST,
+  formatRouteLabel,
   getChatApiEndpoint,
   type AiProvider,
   type DashboardViewId,
 } from "./dashboard-state";
+import type { AiProviderId, QuestionComplexity } from "@/config/ai";
 import { parseAnswerBlocks, parseInlineEmphasis } from "./format-chat-blocks";
 import styles from "./dashboard.module.css";
 
@@ -108,6 +110,10 @@ export interface VerifiedSourceView {
 export interface ChatExchangeState {
   question: string;
   answer: string;
+  routeProvider: AiProviderId | null;
+  routeComplexity: QuestionComplexity | null;
+  routeModel: string | null;
+  routeReason: string | null;
   confidenceLabel: string | null;
   sources: VerifiedSourceView[];
   sourcesLoading: boolean;
@@ -116,8 +122,13 @@ export interface ChatExchangeState {
 }
 
 interface ParsedChatFrame {
-  type: "delta" | "done" | "error";
+  type: "routed" | "delta" | "done" | "error";
   text?: string;
+  provider?: AiProviderId;
+  complexity?: QuestionComplexity;
+  model?: string;
+  reason?: string;
+  routeReason?: string;
   confidenceLabel?: string;
   sources?: VerifiedSourceView[];
   error?: string;
@@ -128,6 +139,15 @@ function applyChatFrame(
   frame: ParsedChatFrame,
 ): ChatExchangeState | null {
   if (!prev) return prev;
+  if (frame.type === "routed") {
+    return {
+      ...prev,
+      routeProvider: frame.provider ?? prev.routeProvider,
+      routeComplexity: frame.complexity ?? prev.routeComplexity,
+      routeModel: frame.model ?? prev.routeModel,
+      routeReason: frame.reason ?? prev.routeReason,
+    };
+  }
   if (frame.type === "delta" && frame.text) {
     return { ...prev, answer: prev.answer + frame.text };
   }
@@ -136,6 +156,10 @@ function applyChatFrame(
       ...prev,
       isStreaming: false,
       sourcesLoading: false,
+      routeProvider: frame.provider ?? prev.routeProvider,
+      routeComplexity: frame.complexity ?? prev.routeComplexity,
+      routeModel: frame.model ?? prev.routeModel,
+      routeReason: frame.routeReason ?? prev.routeReason,
       confidenceLabel: frame.confidenceLabel ?? "Not sure",
       sources: frame.sources ?? [],
     };
@@ -150,12 +174,12 @@ export async function requestChatStream(
   question: string,
   mode: "ask" | "research",
   onUpdate: (updater: (prev: ChatExchangeState | null) => ChatExchangeState | null) => void,
-  provider: AiProvider = "gemini",
+  provider: AiProvider = "auto",
 ): Promise<boolean> {
   const response = await fetch(getChatApiEndpoint(provider), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, mode, stream: true }),
+    body: JSON.stringify({ question, mode, routingMode: provider, stream: true }),
   });
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -242,6 +266,25 @@ export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: 
       <p style={{ fontSize: "var(--font-size-xs)", fontWeight: 600 }}>
         Question: {exchange.question}
       </p>
+      {exchange.routeProvider && exchange.routeComplexity && exchange.routeModel && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "var(--space-2)",
+          }}
+        >
+          <span className={styles.statusChip}>
+            {formatRouteLabel({
+              provider: exchange.routeProvider,
+              complexity: exchange.routeComplexity,
+              model: exchange.routeModel,
+            })}
+          </span>
+          {exchange.routeReason && <span className={styles.charCount}>{exchange.routeReason}</span>}
+        </div>
+      )}
       {exchange.error ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
           <p role="alert" className={styles.banner}>
