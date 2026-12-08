@@ -5,6 +5,7 @@ import {
   DASHBOARD_NAV_ITEMS,
   validateQuestionLength,
   getModeEnergyCost,
+  getChatApiEndpoint,
 } from "@/app/dashboard/dashboard-state";
 
 describe("S4 Dashboard Shell Rules and Boundaries", () => {
@@ -30,5 +31,10 @@ describe("S4 Dashboard Shell Rules and Boundaries", () => {
       "energy",
       "settings",
     ]);
+  });
+
+  it("F3 routes Gemini to /api/chat by default and DeepSeek to /api/chat/deepseek", () => {
+    expect(getChatApiEndpoint("gemini")).toBe("/api/chat");
+    expect(getChatApiEndpoint("deepseek")).toBe("/api/chat/deepseek");
   });
 });
