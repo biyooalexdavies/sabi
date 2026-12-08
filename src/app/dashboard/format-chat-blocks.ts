@@ -87,4 +87,3 @@ export function parseInlineEmphasis(text: string): InlineSegment[] {
   }
   return segments;
 }
-
