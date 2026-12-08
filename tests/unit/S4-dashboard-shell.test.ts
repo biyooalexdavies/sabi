@@ -6,7 +6,10 @@ import {
   validateQuestionLength,
   getModeEnergyCost,
   getChatApiEndpoint,
+  previewRouteDecision,
+  formatRouteLabel,
 } from "@/app/dashboard/dashboard-state";
+import { DEFAULT_DEEPSEEK_LONG_MODEL, DEFAULT_FLASH_MODEL } from "@/config/ai";
 
 describe("S4 Dashboard Shell Rules and Boundaries", () => {
   it("F3 accepts 2,000 characters and rejects 2,001 characters with a clear limit message", () => {
@@ -33,8 +36,25 @@ describe("S4 Dashboard Shell Rules and Boundaries", () => {
     ]);
   });
 
-  it("F3 routes Gemini to /api/chat by default and DeepSeek to /api/chat/deepseek", () => {
+  it("F3 routes auto to /api/chat/auto and previews Easy -> Gemini and Complex -> DeepSeek", () => {
+    expect(getChatApiEndpoint("auto")).toBe("/api/chat/auto");
     expect(getChatApiEndpoint("gemini")).toBe("/api/chat");
     expect(getChatApiEndpoint("deepseek")).toBe("/api/chat/deepseek");
+
+    const easyPreview = previewRouteDecision("What is GDP?", "ask", "auto");
+    expect(easyPreview.provider).toBe("gemini");
+    expect(easyPreview.complexity).toBe("easy");
+    expect(formatRouteLabel(easyPreview)).toBe(`Easy -> Gemini (${DEFAULT_FLASH_MODEL})`);
+
+    const complexPreview = previewRouteDecision(
+      "Compare passive diffusion and active transport for 200L Biology.",
+      "ask",
+      "auto",
+    );
+    expect(complexPreview.provider).toBe("deepseek");
+    expect(complexPreview.complexity).toBe("complex");
+    expect(formatRouteLabel(complexPreview)).toBe(
+      `Complex -> DeepSeek (${DEFAULT_DEEPSEEK_LONG_MODEL})`,
+    );
   });
 });

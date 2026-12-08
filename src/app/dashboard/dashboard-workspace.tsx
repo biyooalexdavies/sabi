@@ -9,6 +9,8 @@ import {
   SAMPLE_STUDY_PROMPTS,
   validateQuestionLength,
   getModeEnergyCost,
+  formatRouteLabel,
+  previewRouteDecision,
   useDashboardShell,
   type AiProvider,
 } from "./dashboard-state";
@@ -25,7 +27,15 @@ function ProviderSelectorGroup(props: {
   onSelectProvider: (provider: AiProvider) => void;
 }) {
   return (
-    <div className={styles.modeGroup} role="group" aria-label="AI provider">
+    <div className={styles.modeGroup} role="group" aria-label="AI routing">
+      <button
+        type="button"
+        aria-pressed={props.provider === "auto"}
+        className={`${styles.modeBtn} ${props.provider === "auto" ? styles.modeBtnActive : ""}`}
+        onClick={() => props.onSelectProvider("auto")}
+      >
+        Auto (Smart)
+      </button>
       <button
         type="button"
         aria-pressed={props.provider === "gemini"}
@@ -61,6 +71,7 @@ function ChatComposerBar(props: {
   const lengthCheck = validateQuestionLength(props.question);
   const canSubmit = !props.isBusy && props.question.trim().length > 0 && lengthCheck.ok;
   const activeCost = getModeEnergyCost(props.studyMode);
+  const routePreview = previewRouteDecision(props.question, props.studyMode, props.provider);
 
   return (
     <div className={styles.inputBar}>
@@ -101,8 +112,9 @@ function ChatComposerBar(props: {
             provider={props.provider}
             onSelectProvider={props.onSelectProvider}
           />
-          <span className={styles.charCount}>
-            {props.question.length} / {MAX_QUESTION_CHARS} ({activeCost} Energy)
+          <span className={styles.charCount} aria-live="polite">
+            Route: {formatRouteLabel(routePreview)} · {props.question.length} / {MAX_QUESTION_CHARS}{" "}
+            ({activeCost} Energy)
           </span>
         </div>
 
@@ -169,7 +181,7 @@ function EmptyStudyWelcome(props: { isResearch: boolean; onPickPrompt: (prompt: 
 export default function DashboardWorkspace() {
   const shell = useDashboardShell();
   const [question, setQuestion] = useState("");
-  const [provider, setProvider] = useState<AiProvider>("gemini");
+  const [provider, setProvider] = useState<AiProvider>("auto");
   const [shellNotice, setShellNotice] = useState<string | null>(null);
   const [exchange, setExchange] = useState<ChatExchangeState | null>(null);
 
@@ -192,9 +204,14 @@ export default function DashboardWorkspace() {
 
   const runPrompt = async (prompt: string) => {
     setShellNotice(null);
+    const initialRoute = previewRouteDecision(prompt, shell.studyMode, provider);
     setExchange({
       question: prompt,
       answer: "",
+      routeProvider: initialRoute.provider,
+      routeComplexity: initialRoute.complexity,
+      routeModel: initialRoute.model,
+      routeReason: initialRoute.reason,
       confidenceLabel: null,
       sources: [],
       sourcesLoading: true,
