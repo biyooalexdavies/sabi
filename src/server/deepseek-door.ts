@@ -64,8 +64,9 @@ function buildDeepSeekSystemPrompt(input: ValidatedDeepSeekInput): string {
 export function buildApprovedDeepSeekPayload(
   input: ValidatedDeepSeekInput,
   env?: Record<string, string | undefined>,
+  tierOverride?: AiModelTier,
 ): { tier: AiModelTier; payload: ApprovedDeepSeekPayload } {
-  const tier = selectModelTier({ mode: input.mode, question: input.question });
+  const tier = tierOverride ?? selectModelTier({ mode: input.mode, question: input.question });
   const model = getDeepSeekModelForTier(tier, env);
   return {
     tier,
@@ -97,8 +98,9 @@ function validateDeepSeekInput(
 function buildDeepSeekAttemptPlan(
   data: ValidatedDeepSeekInput,
   env?: Record<string, string | undefined>,
+  tierOverride?: AiModelTier,
 ): Array<{ tier: AiModelTier; payload: ApprovedDeepSeekPayload }> {
-  const primary = buildApprovedDeepSeekPayload(data, env);
+  const primary = buildApprovedDeepSeekPayload(data, env, tierOverride);
   const plan = [primary];
   if (primary.tier === "long") {
     plan.push({
@@ -115,6 +117,7 @@ function buildDeepSeekAttemptPlan(
 function prepareDeepSeekCall(
   rawInput: unknown,
   env?: Record<string, string | undefined>,
+  tierOverride?: AiModelTier,
 ):
   | {
       ok: true;
@@ -129,7 +132,7 @@ function prepareDeepSeekCall(
   try {
     const apiKey = requireDeepSeekApiKey(env);
     const { baseUrl } = getDeepSeekConfig(env);
-    const attempts = buildDeepSeekAttemptPlan(checked.data, env);
+    const attempts = buildDeepSeekAttemptPlan(checked.data, env, tierOverride);
     return { ok: true, userId: checked.data.userId, apiKey, baseUrl, attempts };
   } catch {
     logEvent("ai.failed", { userId: checked.data.userId });
@@ -180,10 +183,11 @@ export async function runDeepSeekChat(
   rawInput: unknown,
   options?: {
     env?: Record<string, string | undefined>;
+    tierOverride?: AiModelTier;
     createCompletionFn?: DeepSeekCompletionFn;
   },
 ): Promise<ChatServiceResult> {
-  const prep = prepareDeepSeekCall(rawInput, options?.env);
+  const prep = prepareDeepSeekCall(rawInput, options?.env, options?.tierOverride);
   if (!prep.ok) return prep;
   logEvent("ai.requested", { userId: prep.userId });
   const client = options?.createCompletionFn
@@ -220,10 +224,11 @@ export async function* streamDeepSeekChat(
   rawInput: unknown,
   options?: {
     env?: Record<string, string | undefined>;
+    tierOverride?: AiModelTier;
     createStreamFn?: DeepSeekStreamFn;
   },
 ): AsyncGenerator<ChatStreamFrame> {
-  const prep = prepareDeepSeekCall(rawInput, options?.env);
+  const prep = prepareDeepSeekCall(rawInput, options?.env, options?.tierOverride);
   if (!prep.ok) {
     yield { type: "error", error: prep.error };
     return;
