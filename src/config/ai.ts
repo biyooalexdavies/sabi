@@ -68,3 +68,58 @@ export function getModelIdForTier(
 ): string {
   return getAiConfig(rawEnv).models[tier];
 }
+
+export const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+export const DEFAULT_DEEPSEEK_FLASH_MODEL = "deepseek-flash";
+export const DEFAULT_DEEPSEEK_LONG_MODEL = "deepseek-v4-pro";
+
+const deepSeekEnvSchema = z.object({
+  DEEPSEEK_API_KEY: z.string().trim().optional(),
+  DEEPSEEK_BASE_URL: z.string().trim().optional(),
+  DEEPSEEK_MODEL_FLASH: z.string().trim().optional(),
+  DEEPSEEK_MODEL_LONG: z.string().trim().optional(),
+});
+
+export interface DeepSeekRuntimeConfig {
+  apiKey: string | null;
+  baseUrl: string;
+  models: Record<AiModelTier, string>;
+}
+
+function resolveDeepSeekValue(candidate: string | undefined, fallback: string): string {
+  return candidate && candidate.length > 0 ? candidate : fallback;
+}
+
+export function getDeepSeekConfig(
+  rawEnv: Record<string, string | undefined> = process.env,
+): DeepSeekRuntimeConfig {
+  const parsed = deepSeekEnvSchema.parse(rawEnv);
+  const apiKey =
+    parsed.DEEPSEEK_API_KEY && parsed.DEEPSEEK_API_KEY.length > 0 ? parsed.DEEPSEEK_API_KEY : null;
+
+  return {
+    apiKey,
+    baseUrl: resolveDeepSeekValue(parsed.DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_BASE_URL),
+    models: {
+      flash: resolveDeepSeekValue(parsed.DEEPSEEK_MODEL_FLASH, DEFAULT_DEEPSEEK_FLASH_MODEL),
+      long: resolveDeepSeekValue(parsed.DEEPSEEK_MODEL_LONG, DEFAULT_DEEPSEEK_LONG_MODEL),
+    },
+  };
+}
+
+export function requireDeepSeekApiKey(
+  rawEnv: Record<string, string | undefined> = process.env,
+): string {
+  const config = getDeepSeekConfig(rawEnv);
+  if (!config.apiKey) {
+    throw new Error("AI service is not configured yet. Please try again later.");
+  }
+  return config.apiKey;
+}
+
+export function getDeepSeekModelForTier(
+  tier: AiModelTier,
+  rawEnv: Record<string, string | undefined> = process.env,
+): string {
+  return getDeepSeekConfig(rawEnv).models[tier];
+}
