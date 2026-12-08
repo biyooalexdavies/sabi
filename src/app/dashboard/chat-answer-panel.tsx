@@ -6,6 +6,8 @@ import {
   PHOTO_ENERGY_COST,
   QUESTION_ENERGY_COST,
   RESEARCH_ENERGY_COST,
+  getChatApiEndpoint,
+  type AiProvider,
   type DashboardViewId,
 } from "./dashboard-state";
 import { parseAnswerBlocks, parseInlineEmphasis } from "./format-chat-blocks";
@@ -148,8 +150,9 @@ export async function requestChatStream(
   question: string,
   mode: "ask" | "research",
   onUpdate: (updater: (prev: ChatExchangeState | null) => ChatExchangeState | null) => void,
+  provider: AiProvider = "gemini",
 ): Promise<boolean> {
-  const response = await fetch("/api/chat", {
+  const response = await fetch(getChatApiEndpoint(provider), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, mode, stream: true }),

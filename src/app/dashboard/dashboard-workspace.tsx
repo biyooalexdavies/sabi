@@ -10,6 +10,7 @@ import {
   validateQuestionLength,
   getModeEnergyCost,
   useDashboardShell,
+  type AiProvider,
 } from "./dashboard-state";
 import {
   ChatResponseCard,
@@ -19,13 +20,41 @@ import {
 } from "./chat-answer-panel";
 import styles from "./dashboard.module.css";
 
+function ProviderSelectorGroup(props: {
+  provider: AiProvider;
+  onSelectProvider: (provider: AiProvider) => void;
+}) {
+  return (
+    <div className={styles.modeGroup} role="group" aria-label="AI provider">
+      <button
+        type="button"
+        aria-pressed={props.provider === "gemini"}
+        className={`${styles.modeBtn} ${props.provider === "gemini" ? styles.modeBtnActive : ""}`}
+        onClick={() => props.onSelectProvider("gemini")}
+      >
+        Gemini
+      </button>
+      <button
+        type="button"
+        aria-pressed={props.provider === "deepseek"}
+        className={`${styles.modeBtn} ${props.provider === "deepseek" ? styles.modeBtnActive : ""}`}
+        onClick={() => props.onSelectProvider("deepseek")}
+      >
+        DeepSeek
+      </button>
+    </div>
+  );
+}
+
 function ChatComposerBar(props: {
   question: string;
   studyMode: "ask" | "research";
+  provider: AiProvider;
   shellNotice: string | null;
   isBusy: boolean;
   onQuestionChange: (val: string) => void;
   onSelectMode: (mode: "ask" | "research") => void;
+  onSelectProvider: (provider: AiProvider) => void;
   onPhotoTrigger: () => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -68,6 +97,10 @@ function ChatComposerBar(props: {
               Photo ({PHOTO_ENERGY_COST} Energy)
             </button>
           </div>
+          <ProviderSelectorGroup
+            provider={props.provider}
+            onSelectProvider={props.onSelectProvider}
+          />
           <span className={styles.charCount}>
             {props.question.length} / {MAX_QUESTION_CHARS} ({activeCost} Energy)
           </span>
@@ -136,6 +169,7 @@ function EmptyStudyWelcome(props: { isResearch: boolean; onPickPrompt: (prompt: 
 export default function DashboardWorkspace() {
   const shell = useDashboardShell();
   const [question, setQuestion] = useState("");
+  const [provider, setProvider] = useState<AiProvider>("gemini");
   const [shellNotice, setShellNotice] = useState<string | null>(null);
   const [exchange, setExchange] = useState<ChatExchangeState | null>(null);
 
@@ -168,7 +202,7 @@ export default function DashboardWorkspace() {
       error: null,
     });
     try {
-      const ok = await requestChatStream(prompt, shell.studyMode, setExchange);
+      const ok = await requestChatStream(prompt, shell.studyMode, setExchange, provider);
       if (ok) setQuestion("");
     } catch {
       const msg = "Network error. Check your connection and retry; no Energy was charged.";
@@ -195,6 +229,7 @@ export default function DashboardWorkspace() {
       <ChatComposerBar
         question={question}
         studyMode={shell.studyMode}
+        provider={provider}
         shellNotice={shellNotice}
         isBusy={Boolean(exchange?.isStreaming)}
         onQuestionChange={(val) => {
@@ -204,6 +239,10 @@ export default function DashboardWorkspace() {
         onSelectMode={(mode) => {
           shell.setStudyMode(mode);
           shell.setActiveView(mode === "research" ? "research" : "chat");
+          setShellNotice(null);
+        }}
+        onSelectProvider={(nextProvider) => {
+          setProvider(nextProvider);
           setShellNotice(null);
         }}
         onPhotoTrigger={() =>

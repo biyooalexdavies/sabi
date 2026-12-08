@@ -4,6 +4,11 @@ import { createContext, useContext } from "react";
 
 export type DashboardViewId = "chat" | "research" | "history" | "saved" | "energy" | "settings";
 export type StudyMode = "ask" | "research";
+export type AiProvider = "gemini" | "deepseek";
+
+export function getChatApiEndpoint(provider: AiProvider): string {
+  return provider === "deepseek" ? "/api/chat/deepseek" : "/api/chat";
+}
 
 export const MAX_QUESTION_CHARS = 2000;
 export const FREE_DAILY_ENERGY = 10;
