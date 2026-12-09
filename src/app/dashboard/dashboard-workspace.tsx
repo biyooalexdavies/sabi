@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, type FormEvent } from "react";
+import { DEFAULT_CLASSIFIER_MODEL } from "@/config/ai";
 import {
   MAX_QUESTION_CHARS,
   QUESTION_ENERGY_COST,
@@ -72,6 +73,10 @@ function ChatComposerBar(props: {
   const canSubmit = !props.isBusy && props.question.trim().length > 0 && lengthCheck.ok;
   const activeCost = getModeEnergyCost(props.studyMode);
   const routePreview = previewRouteDecision(props.question, props.studyMode, props.provider);
+  const routeStatusText =
+    props.provider === "auto" && props.studyMode === "ask"
+      ? `Classifier: ${DEFAULT_CLASSIFIER_MODEL}`
+      : `Route: ${formatRouteLabel(routePreview)}`;
 
   return (
     <div className={styles.inputBar}>
@@ -113,8 +118,7 @@ function ChatComposerBar(props: {
             onSelectProvider={props.onSelectProvider}
           />
           <span className={styles.charCount} aria-live="polite">
-            Route: {formatRouteLabel(routePreview)} · {props.question.length} / {MAX_QUESTION_CHARS}{" "}
-            ({activeCost} Energy)
+            {routeStatusText} · {props.question.length} / {MAX_QUESTION_CHARS} ({activeCost} Energy)
           </span>
         </div>
 
@@ -204,14 +208,19 @@ export default function DashboardWorkspace() {
 
   const runPrompt = async (prompt: string) => {
     setShellNotice(null);
-    const initialRoute = previewRouteDecision(prompt, shell.studyMode, provider);
+    const awaitingAiClassifier = provider === "auto" && shell.studyMode === "ask";
+    const initialRoute = awaitingAiClassifier
+      ? null
+      : previewRouteDecision(prompt, shell.studyMode, provider);
     setExchange({
       question: prompt,
       answer: "",
-      routeProvider: initialRoute.provider,
-      routeComplexity: initialRoute.complexity,
-      routeModel: initialRoute.model,
-      routeReason: initialRoute.reason,
+      routeProvider: initialRoute?.provider ?? null,
+      routeComplexity: initialRoute?.complexity ?? null,
+      routeModel: initialRoute?.model ?? null,
+      routeReason: initialRoute?.reason ?? null,
+      classifiedBy: awaitingAiClassifier ? null : provider === "auto" ? "rule" : "manual",
+      classifierModel: null,
       confidenceLabel: null,
       sources: [],
       sourcesLoading: true,

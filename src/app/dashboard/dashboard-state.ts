@@ -37,6 +37,21 @@ export function formatRouteLabel(params: {
   return `${complexityName} -> ${providerName} (${params.model})`;
 }
 
+export function formatClassifierMeta(params: {
+  classifiedBy: "ai" | "rule" | "manual" | null;
+  classifierModel: string | null;
+  routeReason: string | null;
+}): string | null {
+  if (!params.routeReason) return null;
+  if (params.classifiedBy === "ai" && params.classifierModel) {
+    return `Classified by ${params.classifierModel}: ${params.routeReason}`;
+  }
+  if (params.classifiedBy === "rule") {
+    return `Fallback rule: ${params.routeReason}`;
+  }
+  return params.routeReason;
+}
+
 export const MAX_QUESTION_CHARS = 2000;
 export const FREE_DAILY_ENERGY = 10;
 export const QUESTION_ENERGY_COST = 1;
