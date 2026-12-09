@@ -7,7 +7,9 @@ import {
   getDeepSeekModelForTier,
   requireDeepSeekApiKey,
 } from "@/config/ai";
+import { buildApprovedGeminiPayload } from "@/server/ai-door";
 import {
+  buildApprovedDeepSeekPayload,
   runDeepSeekChat,
   streamDeepSeekChat,
   type ApprovedDeepSeekPayload,
@@ -63,6 +65,18 @@ describe("F3 DeepSeek Config, Q12 Door, and /api/chat/deepseek Route", () => {
     expect(getDeepSeekModelForTier("long", { DEEPSEEK_MODEL_LONG: "deepseek-v4-pro" })).toBe(
       "deepseek-v4-pro",
     );
+
+    const sharedInput = {
+      userId: "usr_parity_1",
+      question: "Explain osmosis in plant cells",
+      mode: "ask" as const,
+      level: "200L" as const,
+      department: "Botany",
+    };
+    const geminiPayload = buildApprovedGeminiPayload(sharedInput).payload;
+    const deepSeekPayload = buildApprovedDeepSeekPayload(sharedInput).payload;
+    expect(deepSeekPayload.messages[0]?.content).toBe(geminiPayload.config.systemInstruction);
+    expect(deepSeekPayload.messages[1]?.content).toBe(geminiPayload.contents);
   });
 
   it("Q12 Q14 strips planted PII fields, redacts inline email/phone, and logs zero planted values", async () => {
