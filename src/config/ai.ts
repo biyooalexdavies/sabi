@@ -4,6 +4,7 @@ export type AiModelTier = "flash" | "long";
 
 export const DEFAULT_FLASH_MODEL = "gemini-3.6-flash";
 export const DEFAULT_LONG_MODEL = "gemini-3.8-flash";
+export const DEFAULT_CLASSIFIER_MODEL = "gemini-3.1-flash-lite";
 
 const FORBIDDEN_MODEL_PATTERN = /(gemini-2\.5|-pro(?:-|$))/i;
 
@@ -11,6 +12,7 @@ const aiEnvSchema = z.object({
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_MODEL_FLASH: z.string().trim().optional(),
   GEMINI_MODEL_LONG: z.string().trim().optional(),
+  GEMINI_MODEL_CLASSIFIER: z.string().trim().optional(),
 });
 
 export interface AiRuntimeConfig {
@@ -67,6 +69,13 @@ export function getModelIdForTier(
   rawEnv: Record<string, string | undefined> = process.env,
 ): string {
   return getAiConfig(rawEnv).models[tier];
+}
+
+export function getClassifierModelId(
+  rawEnv: Record<string, string | undefined> = process.env,
+): string {
+  const parsed = aiEnvSchema.parse(rawEnv);
+  return resolveModelId(parsed.GEMINI_MODEL_CLASSIFIER, DEFAULT_CLASSIFIER_MODEL);
 }
 
 export const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
