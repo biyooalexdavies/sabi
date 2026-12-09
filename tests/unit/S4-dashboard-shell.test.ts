@@ -8,8 +8,13 @@ import {
   getChatApiEndpoint,
   previewRouteDecision,
   formatRouteLabel,
+  formatClassifierMeta,
 } from "@/app/dashboard/dashboard-state";
-import { DEFAULT_DEEPSEEK_LONG_MODEL, DEFAULT_FLASH_MODEL } from "@/config/ai";
+import {
+  DEFAULT_CLASSIFIER_MODEL,
+  DEFAULT_DEEPSEEK_LONG_MODEL,
+  DEFAULT_FLASH_MODEL,
+} from "@/config/ai";
 
 describe("S4 Dashboard Shell Rules and Boundaries", () => {
   it("F3 accepts 2,000 characters and rejects 2,001 characters with a clear limit message", () => {
@@ -56,5 +61,19 @@ describe("S4 Dashboard Shell Rules and Boundaries", () => {
     expect(formatRouteLabel(complexPreview)).toBe(
       `Complex -> DeepSeek (${DEFAULT_DEEPSEEK_LONG_MODEL})`,
     );
+    expect(
+      formatClassifierMeta({
+        classifiedBy: "ai",
+        classifierModel: DEFAULT_CLASSIFIER_MODEL,
+        routeReason: "Differential equation solving",
+      }),
+    ).toBe(`Classified by ${DEFAULT_CLASSIFIER_MODEL}: Differential equation solving`);
+    expect(
+      formatClassifierMeta({
+        classifiedBy: "rule",
+        classifierModel: null,
+        routeReason: "Research mode requires deeper synthesis",
+      }),
+    ).toBe("Fallback rule: Research mode requires deeper synthesis");
   });
 });

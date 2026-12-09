@@ -6,12 +6,13 @@ import {
   PHOTO_ENERGY_COST,
   QUESTION_ENERGY_COST,
   RESEARCH_ENERGY_COST,
+  formatClassifierMeta,
   formatRouteLabel,
   getChatApiEndpoint,
   type AiProvider,
   type DashboardViewId,
 } from "./dashboard-state";
-import type { AiProviderId, QuestionComplexity } from "@/config/ai";
+import { DEFAULT_CLASSIFIER_MODEL, type AiProviderId, type QuestionComplexity } from "@/config/ai";
 import { parseAnswerBlocks, parseInlineEmphasis } from "./format-chat-blocks";
 import styles from "./dashboard.module.css";
 
@@ -114,6 +115,8 @@ export interface ChatExchangeState {
   routeComplexity: QuestionComplexity | null;
   routeModel: string | null;
   routeReason: string | null;
+  classifiedBy: "ai" | "rule" | "manual" | null;
+  classifierModel: string | null;
   confidenceLabel: string | null;
   sources: VerifiedSourceView[];
   sourcesLoading: boolean;
@@ -129,6 +132,8 @@ interface ParsedChatFrame {
   model?: string;
   reason?: string;
   routeReason?: string;
+  classifiedBy?: "ai" | "rule" | "manual";
+  classifierModel?: string | null;
   confidenceLabel?: string;
   sources?: VerifiedSourceView[];
   error?: string;
@@ -146,6 +151,9 @@ function applyChatFrame(
       routeComplexity: frame.complexity ?? prev.routeComplexity,
       routeModel: frame.model ?? prev.routeModel,
       routeReason: frame.reason ?? prev.routeReason,
+      classifiedBy: frame.classifiedBy ?? prev.classifiedBy,
+      classifierModel:
+        frame.classifierModel !== undefined ? frame.classifierModel : prev.classifierModel,
     };
   }
   if (frame.type === "delta" && frame.text) {
@@ -160,6 +168,9 @@ function applyChatFrame(
       routeComplexity: frame.complexity ?? prev.routeComplexity,
       routeModel: frame.model ?? prev.routeModel,
       routeReason: frame.routeReason ?? prev.routeReason,
+      classifiedBy: frame.classifiedBy ?? prev.classifiedBy,
+      classifierModel:
+        frame.classifierModel !== undefined ? frame.classifierModel : prev.classifierModel,
       confidenceLabel: frame.confidenceLabel ?? "Not sure",
       sources: frame.sources ?? [],
     };
@@ -261,12 +272,17 @@ function FormattedAnswerBody({ text, isStreaming }: { text: string; isStreaming:
 
 export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: () => void }) {
   const { exchange } = props;
+  const classifierMeta = formatClassifierMeta({
+    classifiedBy: exchange.classifiedBy,
+    classifierModel: exchange.classifierModel,
+    routeReason: exchange.routeReason,
+  });
   return (
     <section className={styles.panelCard} aria-label="Sabi answer">
       <p style={{ fontSize: "var(--font-size-xs)", fontWeight: 600 }}>
         Question: {exchange.question}
       </p>
-      {exchange.routeProvider && exchange.routeComplexity && exchange.routeModel && (
+      {exchange.routeProvider && exchange.routeComplexity && exchange.routeModel ? (
         <div
           style={{
             display: "flex",
@@ -282,8 +298,14 @@ export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: 
               model: exchange.routeModel,
             })}
           </span>
-          {exchange.routeReason && <span className={styles.charCount}>{exchange.routeReason}</span>}
+          {classifierMeta && <span className={styles.charCount}>{classifierMeta}</span>}
         </div>
+      ) : (
+        exchange.isStreaming && (
+          <p role="status" className={styles.charCount}>
+            Classifying difficulty with {DEFAULT_CLASSIFIER_MODEL}...
+          </p>
+        )
       )}
       {exchange.error ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
