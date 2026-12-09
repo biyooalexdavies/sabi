@@ -243,6 +243,7 @@ async function applyVerifiedPayment(
     paidAt,
   });
   const activation = await store.activateUserPlus({
+    txRef: payment.txRef,
     userId: payment.userId,
     customerEmail: payment.customerEmail,
     durationDays: plan.durationDays,
@@ -340,7 +341,7 @@ export async function verifyFlutterwavePayment(
       alreadyVerified: true,
       payment,
       plusActivated: Boolean(payment.userId),
-      plusExpiresAt: null,
+      plusExpiresAt: payment.expiresAt,
     };
   }
   if (params.callbackStatus === "cancelled" && !params.transactionId) {

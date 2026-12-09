@@ -12,7 +12,6 @@ model User {
   passwordHash        String
   failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
-  plusExpiresAt       DateTime?
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
   sessions            Session[]
@@ -85,6 +84,7 @@ model Payment {
   paymentType       String?
   providerRawStatus String?
   paidAt            DateTime?
+  expiresAt         DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   user              User?     @relation(fields: [userId], references: [id], onDelete: SetNull)

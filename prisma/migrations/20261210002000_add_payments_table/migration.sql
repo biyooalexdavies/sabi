@@ -1,6 +1,3 @@
--- AlterTable
-ALTER TABLE "users" ADD COLUMN "plusExpiresAt" TIMESTAMP(3);
-
 -- CreateTable
 CREATE TABLE "payments" (
     "id" TEXT NOT NULL,
@@ -16,6 +13,7 @@ CREATE TABLE "payments" (
     "paymentType" TEXT,
     "providerRawStatus" TEXT,
     "paidAt" TIMESTAMP(3),
+    "expiresAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 

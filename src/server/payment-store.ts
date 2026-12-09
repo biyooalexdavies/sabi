@@ -91,6 +91,7 @@ export interface PaymentRecord {
   paymentType: string | null;
   providerRawStatus: string | null;
   paidAt: Date | null;
+  expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -111,6 +112,15 @@ export interface UpdatePaymentInput {
   paymentType?: string | null;
   providerRawStatus?: string | null;
   paidAt?: Date | null;
+  expiresAt?: Date | null;
+}
+
+export interface ActivatePlusInput {
+  txRef: string;
+  userId: string | null;
+  customerEmail: string;
+  durationDays: number;
+  paidAt: Date;
 }
 
 export interface PlusActivationResult {
@@ -125,12 +135,7 @@ export interface PaymentStore {
   findByTransactionId(flwTransactionId: string): Promise<PaymentRecord | null>;
   updatePayment(txRef: string, data: UpdatePaymentInput): Promise<PaymentRecord | null>;
   findUserEmailById(userId: string): Promise<string | null>;
-  activateUserPlus(params: {
-    userId: string | null;
-    customerEmail: string;
-    durationDays: number;
-    paidAt: Date;
-  }): Promise<PlusActivationResult>;
+  activateUserPlus(params: ActivatePlusInput): Promise<PlusActivationResult>;
   getUserPlusStatus(
     userId: string,
     now?: Date,
@@ -142,18 +147,36 @@ function addDays(base: Date, days: number): Date {
   return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
+function findLatestExpiry(
+  records: Iterable<PaymentRecord>,
+  userId: string | null,
+  email: string | null,
+): Date | null {
+  const normalizedEmail = email ? email.toLowerCase() : null;
+  let maxExpiry: Date | null = null;
+  for (const rec of records) {
+    if (rec.status !== "successful" || !rec.expiresAt) continue;
+    const matchesUser = userId !== null && rec.userId === userId;
+    const matchesEmail =
+      normalizedEmail !== null && rec.customerEmail.toLowerCase() === normalizedEmail;
+    if (!matchesUser && !matchesEmail) continue;
+    if (!maxExpiry || rec.expiresAt > maxExpiry) maxExpiry = rec.expiresAt;
+  }
+  return maxExpiry;
+}
+
 /**
  * Creates an in-memory PaymentStore used in unit tests and as fallback when DB is unavailable.
  */
 export function createInMemoryPaymentStore(seed?: {
-  users?: Array<{ id: string; email: string; plusExpiresAt?: Date | null }>;
+  users?: Array<{ id: string; email: string }>;
 }): PaymentStore {
   const byTxRef = new Map<string, PaymentRecord>();
-  const usersById = new Map<string, { id: string; email: string; plusExpiresAt: Date | null }>();
-  const usersByEmail = new Map<string, { id: string; email: string; plusExpiresAt: Date | null }>();
+  const usersById = new Map<string, { id: string; email: string }>();
+  const usersByEmail = new Map<string, { id: string; email: string }>();
 
   for (const u of seed?.users ?? []) {
-    const rec = { id: u.id, email: u.email.toLowerCase(), plusExpiresAt: u.plusExpiresAt ?? null };
+    const rec = { id: u.id, email: u.email.toLowerCase() };
     usersById.set(rec.id, rec);
     usersByEmail.set(rec.email, rec);
   }
@@ -169,6 +192,7 @@ export function createInMemoryPaymentStore(seed?: {
         paymentType: null,
         providerRawStatus: null,
         paidAt: null,
+        expiresAt: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -191,20 +215,28 @@ export function createInMemoryPaymentStore(seed?: {
     },
     findUserEmailById: async (userId) => usersById.get(userId)?.email ?? null,
     async activateUserPlus(params) {
+      const normalizedEmail = params.customerEmail.toLowerCase();
       const user =
         (params.userId ? usersById.get(params.userId) : null) ??
-        usersByEmail.get(params.customerEmail.toLowerCase()) ??
+        usersByEmail.get(normalizedEmail) ??
         null;
-      if (!user) return { activated: false, userId: null, plusExpiresAt: null };
-      const anchor =
-        user.plusExpiresAt && user.plusExpiresAt > params.paidAt
-          ? user.plusExpiresAt
-          : params.paidAt;
-      user.plusExpiresAt = addDays(anchor, params.durationDays);
-      return { activated: true, userId: user.id, plusExpiresAt: user.plusExpiresAt };
+      const latest = findLatestExpiry(byTxRef.values(), user?.id ?? params.userId, normalizedEmail);
+      const anchor = latest && latest > params.paidAt ? latest : params.paidAt;
+      const nextExpiry = addDays(anchor, params.durationDays);
+      const existing = byTxRef.get(params.txRef);
+      if (existing) {
+        byTxRef.set(params.txRef, {
+          ...existing,
+          userId: user?.id ?? existing.userId,
+          expiresAt: nextExpiry,
+          updatedAt: new Date(),
+        });
+      }
+      return { activated: Boolean(user), userId: user?.id ?? null, plusExpiresAt: nextExpiry };
     },
     async getUserPlusStatus(userId, now = new Date()) {
-      const exp = usersById.get(userId)?.plusExpiresAt ?? null;
+      const email = usersById.get(userId)?.email ?? null;
+      const exp = findLatestExpiry(byTxRef.values(), userId, email);
       return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
     },
     async listPaymentsForUser(userId) {
@@ -227,20 +259,39 @@ async function tryPrisma<T>(run: () => Promise<T>, fb: () => Promise<T>): Promis
   }
 }
 
+async function findLatestExpiryPrisma(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  userId: string | null,
+  email: string | null,
+): Promise<Date | null> {
+  const filters: Array<Record<string, unknown>> = [];
+  if (userId) filters.push({ userId });
+  if (email) filters.push({ customerEmail: email.toLowerCase() });
+  if (filters.length === 0) return null;
+  const row = await prisma.payment.findFirst({
+    where: { status: "successful", expiresAt: { not: null }, OR: filters },
+    orderBy: { expiresAt: "desc" },
+    select: { expiresAt: true },
+  });
+  return row?.expiresAt ?? null;
+}
+
 async function activateUserPlusPrisma(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
-  params: { userId: string | null; customerEmail: string; durationDays: number; paidAt: Date },
+  params: ActivatePlusInput,
 ): Promise<PlusActivationResult> {
+  const normalizedEmail = params.customerEmail.toLowerCase();
   const user = params.userId
-    ? await prisma.user.findUnique({ where: { id: params.userId } })
-    : await prisma.user.findUnique({ where: { email: params.customerEmail.toLowerCase() } });
-  if (!user) return { activated: false, userId: null, plusExpiresAt: null };
-
-  const anchor =
-    user.plusExpiresAt && user.plusExpiresAt > params.paidAt ? user.plusExpiresAt : params.paidAt;
+    ? await prisma.user.findUnique({ where: { id: params.userId }, select: { id: true } })
+    : await prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
+  const latest = await findLatestExpiryPrisma(prisma, user?.id ?? params.userId, normalizedEmail);
+  const anchor = latest && latest > params.paidAt ? latest : params.paidAt;
   const nextExpiry = addDays(anchor, params.durationDays);
-  await prisma.user.update({ where: { id: user.id }, data: { plusExpiresAt: nextExpiry } });
-  return { activated: true, userId: user.id, plusExpiresAt: nextExpiry };
+  await prisma.payment.update({
+    where: { txRef: params.txRef },
+    data: { expiresAt: nextExpiry, ...(user ? { userId: user.id } : {}) },
+  });
+  return { activated: Boolean(user), userId: user?.id ?? null, plusExpiresAt: nextExpiry };
 }
 
 /**
@@ -286,8 +337,11 @@ export function getDefaultPaymentStore(): PaymentStore {
     getUserPlusStatus: (userId, now = new Date()) =>
       tryPrisma(
         async () => {
-          const exp =
-            (await prisma.user.findUnique({ where: { id: userId } }))?.plusExpiresAt ?? null;
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+          });
+          const exp = await findLatestExpiryPrisma(prisma, userId, user?.email ?? null);
           return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
         },
         () => fb.getUserPlusStatus(userId, now),

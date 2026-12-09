@@ -148,6 +148,10 @@ describe("F12 Flutterwave Payment Store & Service", () => {
       },
     );
     expect(goodVerify.ok).toBe(true);
+    if (goodVerify.ok) {
+      expect(goodVerify.plusActivated).toBe(true);
+      expect(goodVerify.plusExpiresAt).toBeInstanceOf(Date);
+    }
     expect((await store.getUserPlusStatus("usr_pay_2")).active).toBe(true);
     expect(receipts).toEqual([{ toEmail: "plus.student@unilag.edu.ng", amountNgn: 12000 }]);
   });
