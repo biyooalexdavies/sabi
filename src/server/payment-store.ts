@@ -1,0 +1,301 @@
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import { getPrismaClient } from "@/server/db";
+
+export type PlanCode = "weekly" | "monthly";
+export type PaymentStatus = "pending" | "successful" | "failed" | "cancelled";
+
+export interface SabiPlusPlan {
+  code: PlanCode;
+  name: string;
+  amountNgn: number;
+  durationDays: number;
+  billingLabel: string;
+}
+
+export interface FlutterwaveConfig {
+  publicKey: string | null;
+  secretKey: string | null;
+  encryptionKey: string | null;
+  secretHash: string | null;
+  appUrl: string;
+}
+
+const flwEnvSchema = z.object({
+  FLW_PUBLIC_KEY: z.string().trim().optional(),
+  FLW_SECRET_KEY: z.string().trim().optional(),
+  FLW_ENCRYPTION_KEY: z.string().trim().optional(),
+  FLW_SECRET_HASH: z.string().trim().optional(),
+  APP_URL: z.string().trim().optional(),
+  SABI_PLUS_WEEKLY_NGN: z.string().trim().optional(),
+  SABI_PLUS_MONTHLY_NGN: z.string().trim().optional(),
+});
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const num = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(num) && num > 0 ? num : fallback;
+}
+
+/**
+ * Returns server-side NGN plans for Sabi Plus (PRD F12, OQ1).
+ */
+export function getSabiPlusPlans(
+  rawEnv: Record<string, string | undefined> = process.env,
+): Record<PlanCode, SabiPlusPlan> {
+  const parsed = flwEnvSchema.parse(rawEnv);
+  return {
+    weekly: {
+      code: "weekly",
+      name: "Sabi Plus Weekly",
+      amountNgn: parsePositiveInt(parsed.SABI_PLUS_WEEKLY_NGN, 3000),
+      durationDays: 7,
+      billingLabel: "Weekly (7 days)",
+    },
+    monthly: {
+      code: "monthly",
+      name: "Sabi Plus Monthly",
+      amountNgn: parsePositiveInt(parsed.SABI_PLUS_MONTHLY_NGN, 12000),
+      durationDays: 30,
+      billingLabel: "Monthly (30 days)",
+    },
+  };
+}
+
+/**
+ * Reads sanitized Flutterwave v3 credentials without exposing secrets to client code.
+ */
+export function getFlutterwaveConfig(
+  rawEnv: Record<string, string | undefined> = process.env,
+): FlutterwaveConfig {
+  const parsed = flwEnvSchema.parse(rawEnv);
+  return {
+    publicKey: parsed.FLW_PUBLIC_KEY || null,
+    secretKey: parsed.FLW_SECRET_KEY || null,
+    encryptionKey: parsed.FLW_ENCRYPTION_KEY || null,
+    secretHash: parsed.FLW_SECRET_HASH || null,
+    appUrl: (parsed.APP_URL || "http://localhost:3000").replace(/\/+$/, ""),
+  };
+}
+
+export interface PaymentRecord {
+  id: string;
+  userId: string | null;
+  customerEmail: string;
+  customerName: string | null;
+  txRef: string;
+  flwTransactionId: string | null;
+  planCode: string;
+  amountNgn: number;
+  currency: string;
+  status: string;
+  paymentType: string | null;
+  providerRawStatus: string | null;
+  paidAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreatePaymentInput {
+  userId: string | null;
+  customerEmail: string;
+  customerName: string | null;
+  txRef: string;
+  planCode: PlanCode;
+  amountNgn: number;
+  currency: string;
+}
+
+export interface UpdatePaymentInput {
+  status?: PaymentStatus;
+  flwTransactionId?: string | null;
+  paymentType?: string | null;
+  providerRawStatus?: string | null;
+  paidAt?: Date | null;
+}
+
+export interface PlusActivationResult {
+  activated: boolean;
+  userId: string | null;
+  plusExpiresAt: Date | null;
+}
+
+export interface PaymentStore {
+  createPayment(data: CreatePaymentInput): Promise<PaymentRecord>;
+  findByTxRef(txRef: string): Promise<PaymentRecord | null>;
+  findByTransactionId(flwTransactionId: string): Promise<PaymentRecord | null>;
+  updatePayment(txRef: string, data: UpdatePaymentInput): Promise<PaymentRecord | null>;
+  findUserEmailById(userId: string): Promise<string | null>;
+  activateUserPlus(params: {
+    userId: string | null;
+    customerEmail: string;
+    durationDays: number;
+    paidAt: Date;
+  }): Promise<PlusActivationResult>;
+  getUserPlusStatus(
+    userId: string,
+    now?: Date,
+  ): Promise<{ active: boolean; plusExpiresAt: Date | null }>;
+  listPaymentsForUser(userId: string): Promise<PaymentRecord[]>;
+}
+
+function addDays(base: Date, days: number): Date {
+  return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * Creates an in-memory PaymentStore used in unit tests and as fallback when DB is unavailable.
+ */
+export function createInMemoryPaymentStore(seed?: {
+  users?: Array<{ id: string; email: string; plusExpiresAt?: Date | null }>;
+}): PaymentStore {
+  const byTxRef = new Map<string, PaymentRecord>();
+  const usersById = new Map<string, { id: string; email: string; plusExpiresAt: Date | null }>();
+  const usersByEmail = new Map<string, { id: string; email: string; plusExpiresAt: Date | null }>();
+
+  for (const u of seed?.users ?? []) {
+    const rec = { id: u.id, email: u.email.toLowerCase(), plusExpiresAt: u.plusExpiresAt ?? null };
+    usersById.set(rec.id, rec);
+    usersByEmail.set(rec.email, rec);
+  }
+
+  return {
+    async createPayment(data) {
+      const now = new Date();
+      const record: PaymentRecord = {
+        id: `pay_${randomBytes(8).toString("hex")}`,
+        ...data,
+        status: "pending",
+        flwTransactionId: null,
+        paymentType: null,
+        providerRawStatus: null,
+        paidAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      byTxRef.set(record.txRef, record);
+      return record;
+    },
+    findByTxRef: async (txRef) => byTxRef.get(txRef) ?? null,
+    async findByTransactionId(flwTransactionId) {
+      for (const item of byTxRef.values()) {
+        if (item.flwTransactionId === flwTransactionId) return item;
+      }
+      return null;
+    },
+    async updatePayment(txRef, data) {
+      const existing = byTxRef.get(txRef);
+      if (!existing) return null;
+      const updated: PaymentRecord = { ...existing, ...data, updatedAt: new Date() };
+      byTxRef.set(txRef, updated);
+      return updated;
+    },
+    findUserEmailById: async (userId) => usersById.get(userId)?.email ?? null,
+    async activateUserPlus(params) {
+      const user =
+        (params.userId ? usersById.get(params.userId) : null) ??
+        usersByEmail.get(params.customerEmail.toLowerCase()) ??
+        null;
+      if (!user) return { activated: false, userId: null, plusExpiresAt: null };
+      const anchor =
+        user.plusExpiresAt && user.plusExpiresAt > params.paidAt
+          ? user.plusExpiresAt
+          : params.paidAt;
+      user.plusExpiresAt = addDays(anchor, params.durationDays);
+      return { activated: true, userId: user.id, plusExpiresAt: user.plusExpiresAt };
+    },
+    async getUserPlusStatus(userId, now = new Date()) {
+      const exp = usersById.get(userId)?.plusExpiresAt ?? null;
+      return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
+    },
+    async listPaymentsForUser(userId) {
+      return [...byTxRef.values()]
+        .filter((p) => p.userId === userId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    },
+  };
+}
+
+const globalForPayments = globalThis as unknown as {
+  fallbackPaymentStore: PaymentStore | undefined;
+};
+
+async function tryPrisma<T>(run: () => Promise<T>, fb: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch {
+    return fb();
+  }
+}
+
+async function activateUserPlusPrisma(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  params: { userId: string | null; customerEmail: string; durationDays: number; paidAt: Date },
+): Promise<PlusActivationResult> {
+  const user = params.userId
+    ? await prisma.user.findUnique({ where: { id: params.userId } })
+    : await prisma.user.findUnique({ where: { email: params.customerEmail.toLowerCase() } });
+  if (!user) return { activated: false, userId: null, plusExpiresAt: null };
+
+  const anchor =
+    user.plusExpiresAt && user.plusExpiresAt > params.paidAt ? user.plusExpiresAt : params.paidAt;
+  const nextExpiry = addDays(anchor, params.durationDays);
+  await prisma.user.update({ where: { id: user.id }, data: { plusExpiresAt: nextExpiry } });
+  return { activated: true, userId: user.id, plusExpiresAt: nextExpiry };
+}
+
+/**
+ * Returns the Prisma-backed PaymentStore with automatic in-memory fallback.
+ */
+export function getDefaultPaymentStore(): PaymentStore {
+  globalForPayments.fallbackPaymentStore ??= createInMemoryPaymentStore();
+  const fb = globalForPayments.fallbackPaymentStore;
+  const prisma = getPrismaClient();
+  if (!prisma) return fb;
+
+  return {
+    createPayment: (data) =>
+      tryPrisma(
+        () => prisma.payment.create({ data }),
+        () => fb.createPayment(data),
+      ),
+    findByTxRef: (txRef) =>
+      tryPrisma(
+        () => prisma.payment.findUnique({ where: { txRef } }),
+        () => fb.findByTxRef(txRef),
+      ),
+    findByTransactionId: (flwTransactionId) =>
+      tryPrisma(
+        () => prisma.payment.findUnique({ where: { flwTransactionId } }),
+        () => fb.findByTransactionId(flwTransactionId),
+      ),
+    updatePayment: (txRef, data) =>
+      tryPrisma(
+        () => prisma.payment.update({ where: { txRef }, data }),
+        () => fb.updatePayment(txRef, data),
+      ),
+    findUserEmailById: (userId) =>
+      tryPrisma(
+        async () => (await prisma.user.findUnique({ where: { id: userId } }))?.email ?? null,
+        () => fb.findUserEmailById(userId),
+      ),
+    activateUserPlus: (params) =>
+      tryPrisma(
+        () => activateUserPlusPrisma(prisma, params),
+        () => fb.activateUserPlus(params),
+      ),
+    getUserPlusStatus: (userId, now = new Date()) =>
+      tryPrisma(
+        async () => {
+          const exp =
+            (await prisma.user.findUnique({ where: { id: userId } }))?.plusExpiresAt ?? null;
+          return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
+        },
+        () => fb.getUserPlusStatus(userId, now),
+      ),
+    listPaymentsForUser: (userId) =>
+      tryPrisma(
+        () => prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
+        () => fb.listPaymentsForUser(userId),
+      ),
+  };
+}
