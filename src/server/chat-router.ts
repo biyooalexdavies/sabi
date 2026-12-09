@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  getDeepSeekModelForTier,
+  getModelIdForTier,
   type AiModelTier,
   type AiProviderId,
   type AiRouteDecision,
@@ -124,8 +126,46 @@ async function resolveRouteForChat(
   return resolveRouteWithAiClassifier(options, { env: deps?.env });
 }
 
+function buildFallbackDecision(
+  primary: AiRouteDecision,
+  env?: Record<string, string | undefined>,
+): AiRouteDecision {
+  if (primary.provider === "deepseek") {
+    return {
+      provider: "gemini",
+      complexity: primary.complexity,
+      tier: "flash",
+      model: getModelIdForTier("flash", env),
+      reason: `${primary.reason} (Gemini fallback)`,
+    };
+  }
+  return {
+    provider: "deepseek",
+    complexity: primary.complexity,
+    tier: "flash",
+    model: getDeepSeekModelForTier("flash", env),
+    reason: `${primary.reason} (DeepSeek fallback)`,
+  };
+}
+
+async function executeProviderChat(
+  decision: AiRouteDecision,
+  providerInput: ReturnType<typeof buildProviderInput>,
+  deps?: RoutedChatDeps,
+): Promise<ChatServiceResult> {
+  if (decision.provider === "deepseek") {
+    return deps?.runDeepSeekFn
+      ? deps.runDeepSeekFn(providerInput, decision.tier)
+      : runDeepSeekChat(providerInput, { env: deps?.env, tierOverride: decision.tier });
+  }
+  return deps?.runGeminiFn
+    ? deps.runGeminiFn(providerInput)
+    : runSabiChat(providerInput, { env: deps?.env });
+}
+
 /**
- * Executes a non-streaming Sabi chat request via the complexity-selected AI provider.
+ * Executes a non-streaming Sabi chat request via the complexity-selected AI provider,
+ * falling back across providers in Auto mode if the primary provider fails before replying.
  */
 export async function runRoutedChat(
   rawInput: unknown,
@@ -137,30 +177,31 @@ export async function runRoutedChat(
   const { decision, classifiedBy, classifierModel } = await resolveRouteForChat(checked.data, deps);
   const providerInput = buildProviderInput(checked.data);
 
-  const result =
-    decision.provider === "deepseek"
-      ? deps?.runDeepSeekFn
-        ? await deps.runDeepSeekFn(providerInput, decision.tier)
-        : await runDeepSeekChat(providerInput, { env: deps?.env, tierOverride: decision.tier })
-      : deps?.runGeminiFn
-        ? await deps.runGeminiFn(providerInput)
-        : await runSabiChat(providerInput, { env: deps?.env });
+  let activeDecision = decision;
+  let result = await executeProviderChat(activeDecision, providerInput, deps);
+  if (!result.ok && checked.data.routingMode === "auto") {
+    const fallback = buildFallbackDecision(decision, deps?.env);
+    const fallbackResult = await executeProviderChat(fallback, providerInput, deps);
+    if (fallbackResult.ok) {
+      activeDecision = fallback;
+      result = fallbackResult;
+    }
+  }
 
   if (!result.ok) {
     return {
       ok: false,
-      provider: decision.provider,
-      complexity: decision.complexity,
+      provider: activeDecision.provider,
+      complexity: activeDecision.complexity,
       error: result.error,
     };
   }
-
   return {
     ...result,
-    provider: decision.provider,
-    complexity: decision.complexity,
-    model: decision.model,
-    routeReason: decision.reason,
+    provider: activeDecision.provider,
+    complexity: activeDecision.complexity,
+    model: activeDecision.model,
+    routeReason: activeDecision.reason,
     classifiedBy,
     classifierModel,
   };
@@ -181,6 +222,43 @@ function openProviderStream(
     : streamSabiChat(providerInput, { env: deps?.env });
 }
 
+async function* forwardProviderStream(
+  decision: AiRouteDecision,
+  meta: { classifiedBy: ClassificationOrigin; classifierModel: string | null },
+  providerInput: ReturnType<typeof buildProviderInput>,
+  deps?: RoutedChatDeps,
+  allowSilentError = false,
+): AsyncGenerator<RoutedChatStreamFrame, boolean> {
+  let emitted = false;
+  for await (const frame of openProviderStream(decision, providerInput, deps)) {
+    if (frame.type === "error") {
+      if (!emitted && allowSilentError) return false;
+      yield { type: "error", error: frame.error };
+      return true;
+    }
+    if (frame.type === "delta") {
+      emitted = true;
+      yield { type: "delta", text: frame.text };
+      continue;
+    }
+    yield {
+      type: "done",
+      provider: decision.provider,
+      complexity: decision.complexity,
+      tier: frame.tier,
+      model: decision.model,
+      routeReason: decision.reason,
+      classifiedBy: meta.classifiedBy,
+      classifierModel: meta.classifierModel,
+      confidenceLabel: frame.confidenceLabel,
+      sources: frame.sources,
+      searchEntryPointHtml: frame.searchEntryPointHtml,
+    };
+    return true;
+  }
+  return emitted;
+}
+
 /**
  * Streams a Sabi chat response, emitting the chosen route before provider output deltas.
  */
@@ -194,6 +272,8 @@ export async function* streamRoutedChat(
     return;
   }
   const { decision, classifiedBy, classifierModel } = await resolveRouteForChat(checked.data, deps);
+  const providerInput = buildProviderInput(checked.data);
+  const meta = { classifiedBy, classifierModel };
   yield {
     type: "routed",
     provider: decision.provider,
@@ -204,27 +284,27 @@ export async function* streamRoutedChat(
     classifiedBy,
     classifierModel,
   };
-  for await (const frame of openProviderStream(decision, buildProviderInput(checked.data), deps)) {
-    if (frame.type === "error") {
-      yield { type: "error", error: frame.error };
-      return;
-    }
-    if (frame.type === "delta") {
-      yield { type: "delta", text: frame.text };
-      continue;
-    }
-    yield {
-      type: "done",
-      provider: decision.provider,
-      complexity: decision.complexity,
-      tier: frame.tier,
-      model: decision.model,
-      routeReason: decision.reason,
-      classifiedBy,
-      classifierModel,
-      confidenceLabel: frame.confidenceLabel,
-      sources: frame.sources,
-      searchEntryPointHtml: frame.searchEntryPointHtml,
-    };
-  }
+
+  const canFallback = checked.data.routingMode === "auto";
+  const finished = yield* forwardProviderStream(decision, meta, providerInput, deps, canFallback);
+  if (finished || !canFallback) return;
+
+  const fallback = buildFallbackDecision(decision, deps?.env);
+  yield {
+    type: "routed",
+    provider: fallback.provider,
+    complexity: fallback.complexity,
+    tier: fallback.tier,
+    model: fallback.model,
+    reason: fallback.reason,
+    classifiedBy: "rule",
+    classifierModel: null,
+  };
+  yield* forwardProviderStream(
+    fallback,
+    { classifiedBy: "rule", classifierModel: null },
+    providerInput,
+    deps,
+    false,
+  );
 }

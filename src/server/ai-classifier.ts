@@ -1,4 +1,4 @@
-import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type GenerateContentResponse } from "@google/genai";
 import { z } from "zod";
 import {
   getAiConfig,
@@ -11,7 +11,7 @@ import {
   type RoutingMode,
 } from "@/config/ai";
 import { stripContactDetails } from "@/server/ai-door";
-import { Q1_CLASSIFIER_TIMEOUT_MS } from "@/server/limits";
+import { Q1_CLASSIFIER_TIMEOUT_MS, Q1_COMPLETE_ANSWER_TIMEOUT_MS } from "@/server/limits";
 
 export type ClassificationOrigin = "ai" | "rule" | "manual";
 
@@ -24,6 +24,9 @@ export interface ApprovedClassifierPayload {
     maxOutputTokens: number;
     responseMimeType: "application/json";
     responseJsonSchema: Record<string, unknown>;
+    thinkingConfig: {
+      thinkingLevel: ThinkingLevel;
+    };
   };
 }
 
@@ -70,6 +73,7 @@ export function buildApprovedClassifierPayload(
       maxOutputTokens: 80,
       responseMimeType: "application/json",
       responseJsonSchema: CLASSIFIER_RESPONSE_SCHEMA,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
     },
   };
 }
@@ -97,7 +101,7 @@ function createClassifierClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: Q1_CLASSIFIER_TIMEOUT_MS,
+      timeout: Q1_COMPLETE_ANSWER_TIMEOUT_MS,
       retryOptions: { attempts: 1 },
     },
   });
@@ -160,7 +164,13 @@ export async function resolveRouteWithAiClassifier(
   try {
     const response = deps?.classifyPayloadFn
       ? await deps.classifyPayloadFn(payload)
-      : await createClassifierClient(apiKey!).models.generateContent(payload);
+      : await createClassifierClient(apiKey!).models.generateContent({
+          ...payload,
+          config: {
+            ...payload.config,
+            abortSignal: AbortSignal.timeout(Q1_CLASSIFIER_TIMEOUT_MS),
+          },
+        });
     const parsed = parseClassifierResponseText(response.text ?? "");
     if (!parsed) {
       return { decision: fallbackDecision, classifiedBy: "rule", classifierModel: null };
