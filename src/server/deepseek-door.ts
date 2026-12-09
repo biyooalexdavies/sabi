@@ -7,13 +7,9 @@ import {
   selectModelTier,
   type AiModelTier,
 } from "@/config/ai";
-import { sanitizeChatText, stripContactDetails } from "@/server/ai-door";
+import { buildSystemInstruction, sanitizeChatText, stripContactDetails } from "@/server/ai-door";
 import type { ChatServiceResult, ChatStreamFrame } from "@/server/chat";
-import {
-  F3_MAX_QUESTION_CHARS,
-  Q1_COMPLETE_ANSWER_TIMEOUT_MS,
-  Q6_MAX_ANSWER_WORDS,
-} from "@/server/limits";
+import { F3_MAX_QUESTION_CHARS, Q1_COMPLETE_ANSWER_TIMEOUT_MS } from "@/server/limits";
 import { logEvent } from "@/server/logger";
 
 const deepSeekInputSchema = z.object({
@@ -44,20 +40,6 @@ export type DeepSeekStreamFn = (
 const OUTAGE_ERROR =
   "We could not generate an answer right now. Please retry; no Energy was charged.";
 
-function buildDeepSeekSystemPrompt(input: ValidatedDeepSeekInput): string {
-  const parts = [
-    "You are Sabi, a Nigerian undergraduate study assistant.",
-    `Keep explanations clear, accurate, and within ${Q6_MAX_ANSWER_WORDS} words.`,
-    "Never invent academic references or DOIs.",
-    "Start directly with the # Title. Do not write greetings, filler, or closing remarks.",
-    "Never use asterisk (*) characters anywhere and never use em dashes or en dashes.",
-    "Always use standard paragraph format with # Title, ## Headings, body paragraphs, __emphasis__ for key terms, and numbered lists (1., 2., 3.) where listing items or steps.",
-  ];
-  if (input.level) parts.push(`Match vocabulary to ${input.level} undergraduate level.`);
-  if (input.department) parts.push(`Course context: ${stripContactDetails(input.department)}.`);
-  return parts.join(" ");
-}
-
 /**
  * Builds an outgoing DeepSeek payload using only PRD Q12-approved fields.
  */
@@ -73,7 +55,7 @@ export function buildApprovedDeepSeekPayload(
     payload: {
       model,
       messages: [
-        { role: "system", content: buildDeepSeekSystemPrompt(input) },
+        { role: "system", content: buildSystemInstruction(input) },
         { role: "user", content: stripContactDetails(input.question) },
       ],
     },

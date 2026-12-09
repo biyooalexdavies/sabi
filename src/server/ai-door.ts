@@ -83,7 +83,7 @@ export function sanitizeChatText(text: string): string {
     .replace(/\*+/g, "");
 }
 
-function buildSystemInstruction(input: ValidatedAiInput): string {
+export function buildSystemInstruction(input: ValidatedAiInput): string {
   const parts = [
     "You are Sabi, a Nigerian undergraduate study assistant.",
     `Keep explanations clear, accurate, and within ${Q6_MAX_ANSWER_WORDS} words.`,
