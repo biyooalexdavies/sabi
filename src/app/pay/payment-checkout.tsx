@@ -1,0 +1,308 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import type { PlanCode, SabiPlusPlan } from "@/server/payment-store";
+
+interface PaymentCheckoutProps {
+  plans: SabiPlusPlan[];
+  authenticated: boolean;
+  accountEmail: string | null;
+  plusActive: boolean;
+  plusExpiresAt: string | null;
+  initialTxRef: string | null;
+  initialTransactionId: string | null;
+  initialCallbackStatus: string | null;
+}
+
+interface CallbackVerificationState {
+  loading: boolean;
+  ok: boolean;
+  status: string | null;
+  message: string | null;
+  txRef: string | null;
+  amountNgn: number | null;
+}
+
+function formatNaira(amount: number): string {
+  return `₦${amount.toLocaleString("en-NG")}`;
+}
+
+function PlanCardsGroup(props: {
+  plans: SabiPlusPlan[];
+  selectedPlan: PlanCode;
+  onSelect: (code: PlanCode) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Sabi Plus billing plans"
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+        gap: "var(--space-3)",
+      }}
+    >
+      {props.plans.map((plan) => {
+        const active = props.selectedPlan === plan.code;
+        return (
+          <button
+            key={plan.code}
+            type="button"
+            aria-pressed={active}
+            onClick={() => props.onSelect(plan.code)}
+            style={{
+              textAlign: "left",
+              padding: "var(--space-4)",
+              border: "var(--border-width-thin) solid var(--color-border)",
+              backgroundColor: active ? "var(--color-primary-bg)" : "var(--color-bg)",
+              color: active ? "var(--color-primary-text)" : "var(--color-text)",
+              cursor: "pointer",
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--space-1)",
+            }}
+          >
+            <strong style={{ fontSize: "var(--font-size-base)" }}>{plan.name}</strong>
+            <span style={{ fontSize: "var(--font-size-xl)", fontWeight: 700 }}>
+              {formatNaira(plan.amountNgn)}
+            </span>
+            <span style={{ fontSize: "var(--font-size-xs)" }}>
+              {plan.billingLabel} · Up to 150 questions/day
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
+  const [selectedPlan, setSelectedPlan] = useState<PlanCode>("weekly");
+  const [email, setEmail] = useState(props.accountEmail ?? "");
+  const [name, setName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [verifyState, setVerifyState] = useState<CallbackVerificationState>({
+    loading: Boolean(props.initialTxRef || props.initialTransactionId),
+    ok: false,
+    status: null,
+    message: null,
+    txRef: props.initialTxRef,
+    amountNgn: null,
+  });
+
+  useEffect(() => {
+    if (!props.initialTxRef && !props.initialTransactionId) return;
+    const qs = new URLSearchParams();
+    if (props.initialTxRef) qs.set("tx_ref", props.initialTxRef);
+    if (props.initialTransactionId) qs.set("transaction_id", props.initialTransactionId);
+    if (props.initialCallbackStatus) qs.set("status", props.initialCallbackStatus);
+
+    fetch(`/api/payments?${qs.toString()}`)
+      .then(async (res) => {
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          status?: string;
+          error?: string;
+          txRef?: string;
+          amountNgn?: number;
+        } | null;
+        if (!res.ok || !data?.ok) {
+          setVerifyState({
+            loading: false,
+            ok: false,
+            status: data?.status ?? "failed",
+            message: data?.error ?? "Unable to confirm payment right now. Please try again.",
+            txRef: props.initialTxRef,
+            amountNgn: null,
+          });
+          return;
+        }
+        setVerifyState({
+          loading: false,
+          ok: true,
+          status: data.status ?? "successful",
+          message: "Payment verified! Your Sabi Plus access is active and a receipt was emailed.",
+          txRef: data.txRef ?? props.initialTxRef,
+          amountNgn: data.amountNgn ?? null,
+        });
+      })
+      .catch(() => {
+        setVerifyState({
+          loading: false,
+          ok: false,
+          status: "activating",
+          message: "Payment verification timed out. Please refresh shortly.",
+          txRef: props.initialTxRef,
+          amountNgn: null,
+        });
+      });
+  }, [props.initialTxRef, props.initialTransactionId, props.initialCallbackStatus]);
+
+  const activePlan = props.plans.find((p) => p.code === selectedPlan) ?? props.plans[0];
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planCode: selectedPlan,
+          email: email.trim() || undefined,
+          name: name.trim() || undefined,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        paymentUrl?: string;
+        error?: string;
+      } | null;
+      if (!response.ok || !data?.ok || !data.paymentUrl) {
+        setFormError(data?.error ?? "Unable to start Flutterwave checkout. Please try again.");
+        setSubmitting(false);
+        return;
+      }
+      window.location.assign(data.paymentUrl);
+    } catch {
+      setFormError("Network error while connecting to Flutterwave. Please try again.");
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+      <header style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
+        <h1 style={{ fontSize: "var(--font-size-2xl)" }}>Subscribe to Sabi Plus</h1>
+        <p style={{ fontSize: "var(--font-size-base)" }}>
+          {props.authenticated
+            ? `Signed in as ${props.accountEmail ?? "your Sabi account"}.`
+            : "Guest checkout supported: pay now with your email address, or log in to link your account."}
+        </p>
+        {props.plusActive && props.plusExpiresAt && (
+          <p
+            role="status"
+            style={{
+              border: "var(--border-width-thin) solid var(--color-border)",
+              padding: "var(--space-2) var(--space-3)",
+              fontSize: "var(--font-size-sm)",
+            }}
+          >
+            Sabi Plus active until {props.plusExpiresAt.slice(0, 10)}. Paying again extends your
+            plan.
+          </p>
+        )}
+      </header>
+
+      {(verifyState.loading || verifyState.message) && (
+        <section
+          aria-live="polite"
+          style={{
+            border: "var(--border-width-thin) solid var(--color-border)",
+            padding: "var(--space-4)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "var(--space-2)",
+          }}
+        >
+          <strong>
+            {verifyState.loading
+              ? "Verifying Flutterwave payment..."
+              : verifyState.ok
+                ? "Payment Confirmed"
+                : "Payment Status"}
+          </strong>
+          {verifyState.message && <p>{verifyState.message}</p>}
+          {verifyState.txRef && (
+            <p style={{ fontSize: "var(--font-size-xs)" }}>
+              Reference: {verifyState.txRef}
+              {verifyState.amountNgn ? ` · Amount: ${formatNaira(verifyState.amountNgn)}` : ""}
+            </p>
+          )}
+        </section>
+      )}
+
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          border: "var(--border-width-thin) solid var(--color-border)",
+          padding: "var(--space-6)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "var(--space-4)",
+        }}
+      >
+        <PlanCardsGroup
+          plans={props.plans}
+          selectedPlan={selectedPlan}
+          onSelect={setSelectedPlan}
+        />
+
+        <label style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+          <span style={{ fontSize: "var(--font-size-sm)", fontWeight: 600 }}>
+            Email address for receipt
+          </span>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="student@university.edu.ng"
+            style={{ padding: "var(--space-2) var(--space-3)", minHeight: "var(--min-tap-target)" }}
+          />
+        </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
+          <span style={{ fontSize: "var(--font-size-sm)", fontWeight: 600 }}>
+            Full name (optional)
+          </span>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Chinedu Okafor"
+            style={{ padding: "var(--space-2) var(--space-3)", minHeight: "var(--min-tap-target)" }}
+          />
+        </label>
+
+        {formError && (
+          <p
+            role="alert"
+            style={{
+              border: "var(--border-width-thin) solid var(--color-border)",
+              padding: "var(--space-2) var(--space-3)",
+              fontSize: "var(--font-size-sm)",
+            }}
+          >
+            {formError}
+          </p>
+        )}
+
+        <p style={{ fontSize: "var(--font-size-xs)" }}>
+          Pay securely via Flutterwave using card, bank transfer, or USSD. Sabi stores zero card
+          numbers.
+        </p>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
+          <button type="submit" className="button-primary" disabled={submitting}>
+            {submitting
+              ? "Starting checkout..."
+              : `Pay ${activePlan ? formatNaira(activePlan.amountNgn) : ""} with Flutterwave`}
+          </button>
+          {props.authenticated ? (
+            <Link href="/dashboard" className="button-secondary">
+              Back to Dashboard
+            </Link>
+          ) : (
+            <Link href="/auth" className="button-secondary">
+              Log in or Sign up
+            </Link>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

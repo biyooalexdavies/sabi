@@ -41,6 +41,7 @@ const SECTION_PANELS: Record<Exclude<DashboardViewId, "chat" | "research">, Sect
       `Research task: ${RESEARCH_ENERGY_COST} Energy`,
       `Photo question: ${PHOTO_ENERGY_COST} Energy`,
       "Simpler / More detail rewrite: 0 Energy (up to 2 per answer)",
+      "Sabi Plus: ₦3,000/week or ₦12,000/month (up to 150 questions/day)",
     ],
   },
   settings: {
@@ -80,6 +81,11 @@ export function SectionPanelView(props: {
             >
               Low-data mode: {props.lowDataMode ? "On" : "Off"}
             </button>
+          )}
+          {props.view === "energy" && (
+            <Link href="/pay" className="button-secondary">
+              Upgrade to Sabi Plus
+            </Link>
           )}
           <button type="button" className="button-primary" onClick={props.onBackToChat}>
             Back to Ask Sabi
