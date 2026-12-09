@@ -1,12 +1,16 @@
 import { z } from "zod";
 import {
-  resolveAiRoute,
   type AiModelTier,
   type AiProviderId,
   type AiRouteDecision,
   type QuestionComplexity,
   type RoutingMode,
 } from "@/config/ai";
+import {
+  resolveRouteWithAiClassifier,
+  type ClassificationOrigin,
+  type ClassifierRouteResolution,
+} from "@/server/ai-classifier";
 import {
   runSabiChat,
   streamSabiChat,
@@ -35,6 +39,8 @@ export type RoutedChatResult =
       complexity: QuestionComplexity;
       model: string;
       routeReason: string;
+      classifiedBy: ClassificationOrigin;
+      classifierModel: string | null;
     })
   | {
       ok: false;
@@ -51,6 +57,8 @@ export type RoutedChatStreamFrame =
       tier: AiModelTier;
       model: string;
       reason: string;
+      classifiedBy: ClassificationOrigin;
+      classifierModel: string | null;
     }
   | { type: "delta"; text: string }
   | {
@@ -60,6 +68,8 @@ export type RoutedChatStreamFrame =
       tier: AiModelTier;
       model: string;
       routeReason: string;
+      classifiedBy: ClassificationOrigin;
+      classifierModel: string | null;
       confidenceLabel: ConfidenceLabel;
       sources: CheckedChatSource[];
       searchEntryPointHtml: string | null;
@@ -68,6 +78,11 @@ export type RoutedChatStreamFrame =
 
 export interface RoutedChatDeps {
   env?: Record<string, string | undefined>;
+  classifyRouteFn?: (options: {
+    mode: "ask" | "research";
+    question: string;
+    routingMode: RoutingMode;
+  }) => Promise<ClassifierRouteResolution>;
   runGeminiFn?: (input: unknown) => Promise<ChatServiceResult>;
   runDeepSeekFn?: (input: unknown, tier: AiModelTier) => Promise<ChatServiceResult>;
   streamGeminiFn?: (input: unknown) => AsyncIterable<ChatStreamFrame>;
@@ -96,18 +111,17 @@ function buildProviderInput(data: ValidatedRoutedInput) {
   };
 }
 
-function toRouteDecision(
+async function resolveRouteForChat(
   data: ValidatedRoutedInput,
-  env?: Record<string, string | undefined>,
-): AiRouteDecision {
-  return resolveAiRoute(
-    {
-      mode: data.mode,
-      question: data.question,
-      routingMode: data.routingMode as RoutingMode,
-    },
-    env,
-  );
+  deps?: RoutedChatDeps,
+): Promise<ClassifierRouteResolution> {
+  const options = {
+    mode: data.mode,
+    question: data.question,
+    routingMode: data.routingMode as RoutingMode,
+  };
+  if (deps?.classifyRouteFn) return deps.classifyRouteFn(options);
+  return resolveRouteWithAiClassifier(options, { env: deps?.env });
 }
 
 /**
@@ -120,7 +134,7 @@ export async function runRoutedChat(
   const checked = validateRoutedInput(rawInput);
   if (!checked.ok) return checked;
 
-  const decision = toRouteDecision(checked.data, deps?.env);
+  const { decision, classifiedBy, classifierModel } = await resolveRouteForChat(checked.data, deps);
   const providerInput = buildProviderInput(checked.data);
 
   const result =
@@ -147,6 +161,8 @@ export async function runRoutedChat(
     complexity: decision.complexity,
     model: decision.model,
     routeReason: decision.reason,
+    classifiedBy,
+    classifierModel,
   };
 }
 
@@ -177,7 +193,7 @@ export async function* streamRoutedChat(
     yield { type: "error", error: checked.error };
     return;
   }
-  const decision = toRouteDecision(checked.data, deps?.env);
+  const { decision, classifiedBy, classifierModel } = await resolveRouteForChat(checked.data, deps);
   yield {
     type: "routed",
     provider: decision.provider,
@@ -185,6 +201,8 @@ export async function* streamRoutedChat(
     tier: decision.tier,
     model: decision.model,
     reason: decision.reason,
+    classifiedBy,
+    classifierModel,
   };
   for await (const frame of openProviderStream(decision, buildProviderInput(checked.data), deps)) {
     if (frame.type === "error") {
@@ -202,6 +220,8 @@ export async function* streamRoutedChat(
       tier: frame.tier,
       model: decision.model,
       routeReason: decision.reason,
+      classifiedBy,
+      classifierModel,
       confidenceLabel: frame.confidenceLabel,
       sources: frame.sources,
       searchEntryPointHtml: frame.searchEntryPointHtml,
