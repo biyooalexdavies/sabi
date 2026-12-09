@@ -221,3 +221,40 @@ export async function sendPasswordResetEmail(
   }
   return { ok: true, resetUrl };
 }
+
+/**
+ * Sends a Sabi Plus payment receipt email to the verified payer address (PRD F12).
+ */
+export async function sendPaymentReceiptEmail(
+  params: {
+    toEmail: string;
+    planName: string;
+    amountNgn: number;
+    txRef: string;
+    paidAt: Date;
+  },
+  options?: {
+    env?: Record<string, string | undefined>;
+    sendMailFn?: (mail: MailPayload) => Promise<{ messageId?: string }>;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const config = getMailerConfig(options?.env);
+  const payUrl = `${config.appUrl}/pay?tx_ref=${encodeURIComponent(params.txRef)}`;
+  const formattedAmount = `NGN ${params.amountNgn.toLocaleString("en-NG")}`;
+  const payload: MailPayload = {
+    from: config.from,
+    to: params.toEmail.trim().toLowerCase(),
+    subject: `Sabi payment receipt (${formattedAmount})`,
+    text: `Thank you for subscribing to ${params.planName}. Amount: ${formattedAmount}. Reference: ${params.txRef}. Date: ${params.paidAt.toISOString()}. View status: ${payUrl}`,
+    html: renderSabiBrandHtml({
+      heading: "Payment receipt confirmed.",
+      bodyPrimary: `Your payment of ${formattedAmount} for ${params.planName} was verified.`,
+      bodySecondary: `Reference: ${params.txRef} · Date: ${params.paidAt.toISOString().slice(0, 10)}`,
+      ctaLabel: "View Payment Status",
+      ctaUrl: payUrl,
+      securityNote: "Sabi stores zero card numbers. Contact support if anything looks unexpected.",
+    }),
+  };
+  const sent = await dispatchMail(payload, config, options?.sendMailFn, Boolean(options?.env));
+  return sent ? { ok: true } : { ok: false, error: "Unable to send payment receipt email." };
+}
