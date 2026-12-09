@@ -260,4 +260,61 @@ describe("F3 Complex -> DeepSeek / Easy -> Gemini Model Routing", () => {
     expect(lines.map((l) => l.type)).toEqual(["routed", "delta", "done"]);
     expect(lines[0]?.provider).toBe("deepseek");
   });
+
+  it("auto mode falls back across providers when DeepSeek fails before streaming, while manual mode does not", async () => {
+    const fallbackFrames: RoutedChatStreamFrame[] = [];
+    for await (const frame of streamRoutedChat(
+      { userId: "usr_fb_1", question: "Compare fiscal and monetary policies.", mode: "ask" },
+      {
+        streamDeepSeekFn: async function* () {
+          yield {
+            type: "error",
+            error:
+              "We could not generate an answer right now. Please retry; no Energy was charged.",
+          };
+        },
+        streamGeminiFn: async function* () {
+          yield { type: "delta", text: "# Policy Comparison\n\nFallback response." };
+          yield {
+            type: "done",
+            tier: "flash",
+            confidenceLabel: "Not sure",
+            sources: [],
+            searchEntryPointHtml: null,
+          };
+        },
+      },
+    )) {
+      fallbackFrames.push(frame);
+    }
+
+    expect(fallbackFrames.map((f) => f.type)).toEqual(["routed", "routed", "delta", "done"]);
+    expect(fallbackFrames[1]?.type === "routed" && fallbackFrames[1].provider).toBe("gemini");
+    expect(fallbackFrames[3]?.type === "done" && fallbackFrames[3].provider).toBe("gemini");
+
+    const manualNoFallback: RoutedChatStreamFrame[] = [];
+    for await (const frame of streamRoutedChat(
+      {
+        userId: "usr_fb_2",
+        question: "Compare fiscal policies.",
+        mode: "ask",
+        routingMode: "deepseek",
+      },
+      {
+        streamDeepSeekFn: async function* () {
+          yield {
+            type: "error",
+            error:
+              "We could not generate an answer right now. Please retry; no Energy was charged.",
+          };
+        },
+        streamGeminiFn: async function* () {
+          yield { type: "delta", text: "Should not execute in manual deepseek mode" };
+        },
+      },
+    )) {
+      manualNoFallback.push(frame);
+    }
+    expect(manualNoFallback.map((f) => f.type)).toEqual(["routed", "error"]);
+  });
 });

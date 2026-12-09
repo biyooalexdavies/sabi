@@ -1,6 +1,7 @@
 // Named PRD limits cited by feature and quality IDs (answer-pipeline step 2)
 
 export const Q1_CLASSIFIER_TIMEOUT_MS = 2000;
+export const Q1_ATTEMPT_TIMEOUT_MS = 7000;
 export const Q1_FIRST_WORDS_TIMEOUT_MS = 5000;
 export const Q1_COMPLETE_ANSWER_TIMEOUT_MS = 20000;
 export const Q11_CITATION_CHECK_TIMEOUT_MS = 15000;

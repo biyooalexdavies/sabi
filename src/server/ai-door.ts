@@ -1,6 +1,12 @@
-import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  type GenerateContentResponse,
+  type ThinkingConfig,
+} from "@google/genai";
 import { z } from "zod";
 import {
+  getClassifierModelId,
   getModelIdForTier,
   requireGeminiApiKey,
   selectModelTier,
@@ -8,6 +14,7 @@ import {
 } from "@/config/ai";
 import {
   F3_MAX_QUESTION_CHARS,
+  Q1_ATTEMPT_TIMEOUT_MS,
   Q1_COMPLETE_ANSWER_TIMEOUT_MS,
   Q6_MAX_ANSWER_WORDS,
 } from "@/server/limits";
@@ -32,6 +39,7 @@ export interface ApprovedAiPayload {
   config: {
     systemInstruction: string;
     tools?: Array<{ googleSearch: Record<string, never> }>;
+    thinkingConfig?: ThinkingConfig;
   };
 }
 
@@ -155,35 +163,62 @@ interface PreparedCall {
   attempts: Array<{ tier: AiModelTier; payload: ApprovedAiPayload }>;
 }
 
+const OUTAGE_ERROR =
+  "We could not generate an answer right now. Please retry; no Energy was charged.";
+
+function makePlainAttempt(
+  model: string,
+  primary: { payload: ApprovedAiPayload },
+  thinkingConfig?: ThinkingConfig,
+): { tier: AiModelTier; payload: ApprovedAiPayload } {
+  const config: ApprovedAiPayload["config"] = {
+    systemInstruction: primary.payload.config.systemInstruction,
+  };
+  if (thinkingConfig) config.thinkingConfig = thinkingConfig;
+  return {
+    tier: "flash",
+    payload: { model, contents: primary.payload.contents, config },
+  };
+}
+
 function buildAttemptPlan(
   data: ValidatedAiInput,
   env?: Record<string, string | undefined>,
 ): Array<{ tier: AiModelTier; payload: ApprovedAiPayload }> {
   const primary = buildApprovedGeminiPayload(data, env);
   const flashModel = getModelIdForTier("flash", env);
+  const liteModel = getClassifierModelId(env);
   const plan = [primary];
   if (primary.tier === "long") {
     plan.push({ tier: "flash", payload: { ...primary.payload, model: flashModel } });
   }
-  plan.push({
-    tier: "flash",
-    payload: {
-      model: flashModel,
-      contents: primary.payload.contents,
-      config: { systemInstruction: primary.payload.config.systemInstruction },
-    },
-  });
+  plan.push(makePlainAttempt(flashModel, primary));
+  if (liteModel !== flashModel) {
+    plan.push(makePlainAttempt(liteModel, primary, { thinkingLevel: ThinkingLevel.MINIMAL }));
+  }
   return plan;
 }
 
+const EMPTY_GROUNDING: GroundingExtract = {
+  searchQueries: [],
+  sources: [],
+  searchEntryPointHtml: null,
+};
+
 function createGenAiClient(apiKey: string): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      timeout: Q1_COMPLETE_ANSWER_TIMEOUT_MS,
-      retryOptions: { attempts: 1 },
-    },
-  });
+  const httpOptions = { timeout: Q1_COMPLETE_ANSWER_TIMEOUT_MS, retryOptions: { attempts: 1 } };
+  return new GoogleGenAI({ apiKey, httpOptions });
+}
+
+function attachAbortSignal(payload: ApprovedAiPayload, hasMore: boolean): ApprovedAiPayload {
+  const ms = hasMore ? Q1_ATTEMPT_TIMEOUT_MS : Q1_COMPLETE_ANSWER_TIMEOUT_MS;
+  return {
+    ...payload,
+    config: {
+      ...payload.config,
+      abortSignal: AbortSignal.timeout(ms),
+    } as ApprovedAiPayload["config"],
+  };
 }
 
 function prepareAiCall(
@@ -214,11 +249,13 @@ export async function generateGroundedAnswer(
   logEvent("ai.requested", { userId: prep.userId });
   const client = options?.generateContentFn ? null : createGenAiClient(prep.apiKey);
 
-  for (const attempt of prep.attempts) {
+  for (let i = 0; i < prep.attempts.length; i += 1) {
+    const attempt = prep.attempts[i]!;
+    const hasMore = i < prep.attempts.length - 1;
     try {
       const response = options?.generateContentFn
         ? await options.generateContentFn(attempt.payload)
-        : await client!.models.generateContent(attempt.payload);
+        : await client!.models.generateContent(attachAbortSignal(attempt.payload, hasMore));
       const { searchQueries, sources, searchEntryPointHtml } = extractGroundingData(response);
       return {
         ok: true,
@@ -234,10 +271,7 @@ export async function generateGroundedAnswer(
     }
   }
   logEvent("ai.failed", { userId: prep.userId });
-  return {
-    ok: false,
-    error: "We could not generate an answer right now. Please retry; no Energy was charged.",
-  };
+  return { ok: false, error: OUTAGE_ERROR };
 }
 
 export async function* streamGroundedAnswer(
@@ -257,18 +291,16 @@ export async function* streamGroundedAnswer(
   logEvent("ai.requested", { userId: prep.userId });
   const client = options?.generateContentStreamFn ? null : createGenAiClient(prep.apiKey);
 
-  for (const attempt of prep.attempts) {
+  for (let i = 0; i < prep.attempts.length; i += 1) {
+    const attempt = prep.attempts[i]!;
+    const hasMore = i < prep.attempts.length - 1;
     let emitted = false;
     try {
       const stream = options?.generateContentStreamFn
         ? await options.generateContentStreamFn(attempt.payload)
-        : await client!.models.generateContentStream(attempt.payload);
+        : await client!.models.generateContentStream(attachAbortSignal(attempt.payload, hasMore));
       let fullText = "";
-      let grounding: GroundingExtract = {
-        searchQueries: [],
-        sources: [],
-        searchEntryPointHtml: null,
-      };
+      let grounding: GroundingExtract = EMPTY_GROUNDING;
       for await (const chunk of stream) {
         if (chunk.text) {
           emitted = true;
@@ -291,8 +323,5 @@ export async function* streamGroundedAnswer(
     }
   }
   logEvent("ai.failed", { userId: prep.userId });
-  yield {
-    type: "error",
-    error: "We could not generate an answer right now. Please retry; no Energy was charged.",
-  };
+  yield { type: "error", error: OUTAGE_ERROR };
 }
