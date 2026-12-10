@@ -85,9 +85,9 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (blocked) return blocked;
 
   const url = new URL(request.url);
-  const txRef = url.searchParams.get("tx_ref") ?? undefined;
-  const transactionId = url.searchParams.get("transaction_id") ?? undefined;
-  const callbackStatus = url.searchParams.get("status") ?? undefined;
+  const txRef = url.searchParams.get("tx_ref")?.split(",")[0]?.trim() || undefined;
+  const transactionId = url.searchParams.get("transaction_id")?.split(",")[0]?.trim() || undefined;
+  const callbackStatus = url.searchParams.get("status")?.split(",")[0]?.trim() || undefined;
   const userId = await resolveOptionalUserId(request);
 
   if (txRef || transactionId) {

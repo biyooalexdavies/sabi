@@ -125,7 +125,7 @@ async function createCheckoutRecordAndLink(params: {
       tx_ref: txRef,
       amount: params.plan.amountNgn,
       currency: "NGN",
-      redirect_url: `${params.config.appUrl}/pay?tx_ref=${encodeURIComponent(txRef)}`,
+      redirect_url: `${params.config.appUrl}/pay`,
       payment_options: "card,banktransfer,ussd",
       customer: { email: params.email, name: params.name ?? "Sabi Student" },
       customizations: {
@@ -328,11 +328,12 @@ export async function verifyFlutterwavePayment(
   options?: PaymentServiceOptions,
 ): Promise<PaymentVerifyResult> {
   const store = options?.store ?? getDefaultPaymentStore();
-  const payment = params.txRef
-    ? await store.findByTxRef(params.txRef)
-    : params.transactionId
-      ? await store.findByTransactionId(params.transactionId)
-      : null;
+  const cleanTxRef = params.txRef?.split(",")[0]?.trim() || undefined;
+  const cleanTransactionId = params.transactionId?.split(",")[0]?.trim() || undefined;
+  let payment = cleanTxRef ? await store.findByTxRef(cleanTxRef) : null;
+  if (!payment && cleanTransactionId) {
+    payment = await store.findByTransactionId(cleanTransactionId);
+  }
   if (!payment) return { ok: false, status: "not_found", error: "Payment reference not found." };
   if (payment.status === "successful") {
     return {
@@ -344,7 +345,7 @@ export async function verifyFlutterwavePayment(
       plusExpiresAt: payment.expiresAt,
     };
   }
-  if (params.callbackStatus === "cancelled" && !params.transactionId) {
+  if (params.callbackStatus === "cancelled" && !cleanTransactionId) {
     const updated = await store.updatePayment(payment.txRef, {
       status: "cancelled",
       providerRawStatus: "cancelled",
@@ -356,5 +357,5 @@ export async function verifyFlutterwavePayment(
       payment: updated ?? payment,
     };
   }
-  return verifyAgainstProvider(payment, params.transactionId, store, options);
+  return verifyAgainstProvider(payment, cleanTransactionId, store, options);
 }

@@ -46,7 +46,8 @@ test.describe("F12 S10 Payment Flow (Guest and Logged-in)", () => {
           body: JSON.stringify({
             ok: true,
             txRef: "SABI-MONTHLY-e2e",
-            paymentUrl: "http://localhost:3000/pay?tx_ref=SABI-MONTHLY-e2e&transaction_id=8801",
+            paymentUrl:
+              "http://localhost:3000/pay?tx_ref=SABI-MONTHLY-e2e&status=successful&tx_ref=SABI-MONTHLY-e2e&transaction_id=8801",
             amountNgn: 12000,
             currency: "NGN",
             planCode: "monthly",
@@ -75,7 +76,7 @@ test.describe("F12 S10 Payment Flow (Guest and Logged-in)", () => {
     await page.getByRole("button", { name: /Pay ₦12,000 with Flutterwave/i }).click();
 
     await expect(page.getByText("Payment Confirmed")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/SABI-MONTHLY-e2e/)).toBeVisible();
+    await expect(page.getByText(/^Reference: SABI-MONTHLY-e2e ·/)).toBeVisible();
   });
 
   test("F12 pre-fills email for a logged-in student navigating from Dashboard Energy & Plan", async ({

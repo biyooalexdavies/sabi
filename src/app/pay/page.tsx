@@ -12,8 +12,18 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
+function firstParam(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
 export default async function PayPage(props: {
-  searchParams: Promise<{ tx_ref?: string; transaction_id?: string; status?: string }>;
+  searchParams: Promise<{
+    tx_ref?: string | string[];
+    transaction_id?: string | string[];
+    status?: string | string[];
+  }>;
 }) {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get("sabi_session")?.value;
@@ -47,9 +57,9 @@ export default async function PayPage(props: {
           accountEmail={accountEmail}
           plusActive={plusStatus.active}
           plusExpiresAt={plusStatus.plusExpiresAt ? plusStatus.plusExpiresAt.toISOString() : null}
-          initialTxRef={params.tx_ref ?? null}
-          initialTransactionId={params.transaction_id ?? null}
-          initialCallbackStatus={params.status ?? null}
+          initialTxRef={firstParam(params.tx_ref)}
+          initialTransactionId={firstParam(params.transaction_id)}
+          initialCallbackStatus={firstParam(params.status)}
         />
       </main>
       <MarketingFooter />

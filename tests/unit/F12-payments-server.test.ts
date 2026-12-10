@@ -71,6 +71,7 @@ describe("F12 Flutterwave Payment Store & Service", () => {
 
     expect(sentBodies[0]).not.toContain("cardNumber");
     expect(sentBodies[0]).not.toContain("cvv");
+    expect(JSON.parse(sentBodies[0]).redirect_url).toBe("http://localhost:3000/pay");
 
     const missingGuestEmail = await startFlutterwaveCheckout(
       { planCode: "weekly" },
@@ -123,7 +124,7 @@ describe("F12 Flutterwave Payment Store & Service", () => {
     expect((await store.getUserPlusStatus("usr_pay_2")).active).toBe(false);
 
     const goodVerify = await verifyFlutterwavePayment(
-      { txRef: checkout.txRef, transactionId: "99002" },
+      { txRef: `${checkout.txRef},${checkout.txRef}`, transactionId: "99002" },
       {
         env: TEST_ENV,
         store,
