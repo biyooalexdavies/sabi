@@ -85,12 +85,34 @@ model Payment {
   providerRawStatus String?
   paidAt            DateTime?
   expiresAt         DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  user              User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  user              User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  logs              PaymentLog[]
 
   @@index([userId, createdAt])
   @@index([customerEmail])
   @@index([status])
   @@map("payments")
+}
+
+model PaymentLog {
+  id               String   @id @default(cuid())
+  paymentId        String?
+  txRef            String?
+  flwTransactionId String?
+  event            String
+  source           String
+  status           String?
+  amountNgn        Int?
+  currency         String?
+  providerCode     String?
+  message          String?
+  createdAt        DateTime @default(now())
+  payment          Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId, createdAt])
+  @@index([txRef, createdAt])
+  @@index([event, createdAt])
+  @@map("payment_logs")
 }

@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
+  getDefaultPaymentLogStore,
+  recordPaymentLog,
+  type PaymentLogSource,
+  type PaymentLogStore,
+} from "@/server/payment-logs";
+import {
   getDefaultPaymentStore,
   getFlutterwaveConfig,
   getSabiPlusPlans,
@@ -52,8 +58,10 @@ export type PaymentVerifyResult =
 
 export interface PaymentServiceOptions {
   userId?: string | null;
+  source?: PaymentLogSource;
   env?: Record<string, string | undefined>;
   store?: PaymentStore;
+  logStore?: PaymentLogStore;
   fetchFn?: FetchLike;
   sendReceiptFn?: ReceiptMailerFn;
 }
@@ -107,10 +115,11 @@ async function createCheckoutRecordAndLink(params: {
   plan: SabiPlusPlan;
   config: FlutterwaveConfig;
   store: PaymentStore;
+  logStore: PaymentLogStore;
   fetchFn: FetchLike;
 }): Promise<CheckoutInitResult> {
   const txRef = `SABI-${params.plan.code.toUpperCase()}-${randomBytes(8).toString("hex")}`;
-  await params.store.createPayment({
+  const created = await params.store.createPayment({
     userId: params.userId,
     customerEmail: params.email,
     customerName: params.name ?? null,
@@ -138,11 +147,38 @@ async function createCheckoutRecordAndLink(params: {
   );
   if (!link) {
     await params.store.updatePayment(txRef, { status: "failed", providerRawStatus: "init_failed" });
+    await recordPaymentLog(
+      {
+        paymentId: created.id,
+        txRef,
+        event: "checkout.link_failed",
+        source: "checkout_api",
+        status: "failed",
+        amountNgn: params.plan.amountNgn,
+        currency: "NGN",
+        providerCode: "init_failed",
+        message: "Flutterwave checkout initialization did not return a link.",
+      },
+      params.logStore,
+    );
     return {
       ok: false,
       error: "Could not start payment checkout right now. You have not been charged.",
     };
   }
+  await recordPaymentLog(
+    {
+      paymentId: created.id,
+      txRef,
+      event: "checkout.initiated",
+      source: "checkout_api",
+      status: "pending",
+      amountNgn: params.plan.amountNgn,
+      currency: "NGN",
+      message: `Checkout initiated for ${params.plan.code} plan.`,
+    },
+    params.logStore,
+  );
   return {
     ok: true,
     txRef,
@@ -179,6 +215,7 @@ export async function startFlutterwaveCheckout(
     plan,
     config,
     store,
+    logStore: options?.logStore ?? getDefaultPaymentLogStore(),
     fetchFn: options?.fetchFn ?? fetch,
   });
 }
@@ -213,35 +250,73 @@ async function fetchProviderVerification(
   }
 }
 
-async function markFailed(
-  store: PaymentStore,
-  payment: PaymentRecord,
-  rawStatus: string,
-  error: string,
-): Promise<PaymentVerifyResult> {
-  const updated = await store.updatePayment(payment.txRef, {
+async function markFailed(params: {
+  store: PaymentStore;
+  logStore: PaymentLogStore;
+  source: PaymentLogSource;
+  payment: PaymentRecord;
+  event: "verify.failed" | "verify.mismatch";
+  rawStatus: string;
+  error: string;
+}): Promise<PaymentVerifyResult> {
+  const updated = await params.store.updatePayment(params.payment.txRef, {
     status: "failed",
-    providerRawStatus: rawStatus,
+    providerRawStatus: params.rawStatus,
   });
-  return { ok: false, status: "failed", error, payment: updated ?? payment };
+  await recordPaymentLog(
+    {
+      paymentId: params.payment.id,
+      txRef: params.payment.txRef,
+      flwTransactionId: params.payment.flwTransactionId,
+      event: params.event,
+      source: params.source,
+      status: "failed",
+      amountNgn: params.payment.amountNgn,
+      currency: params.payment.currency,
+      providerCode: params.rawStatus,
+      message: params.error,
+    },
+    params.logStore,
+  );
+  return { ok: false, status: "failed", error: params.error, payment: updated ?? params.payment };
 }
 
-async function applyVerifiedPayment(
-  payment: PaymentRecord,
-  verified: FlwVerifyData,
-  store: PaymentStore,
-  plans: Record<PlanCode, SabiPlusPlan>,
-  sendReceiptFn?: ReceiptMailerFn,
-): Promise<PaymentVerifyResult> {
+async function applyVerifiedPayment(params: {
+  payment: PaymentRecord;
+  verified: FlwVerifyData;
+  store: PaymentStore;
+  logStore: PaymentLogStore;
+  source: PaymentLogSource;
+  plans: Record<PlanCode, SabiPlusPlan>;
+  sendReceiptFn?: ReceiptMailerFn;
+}): Promise<PaymentVerifyResult> {
+  const { payment, verified, store, logStore, source, plans, sendReceiptFn } = params;
   const paidAt = new Date();
   const plan = plans[payment.planCode === "monthly" ? "monthly" : "weekly"];
+  const flwTransactionId =
+    verified.id !== undefined ? String(verified.id) : payment.flwTransactionId;
   const updated = await store.updatePayment(payment.txRef, {
     status: "successful",
-    flwTransactionId: verified.id !== undefined ? String(verified.id) : payment.flwTransactionId,
+    flwTransactionId,
     paymentType: verified.payment_type ?? payment.paymentType,
     providerRawStatus: "successful",
     paidAt,
   });
+  await recordPaymentLog(
+    {
+      paymentId: payment.id,
+      txRef: payment.txRef,
+      flwTransactionId,
+      event: "verify.succeeded",
+      source,
+      status: "successful",
+      amountNgn: payment.amountNgn,
+      currency: payment.currency,
+      providerCode: verified.payment_type ?? "successful",
+      message: "Flutterwave transaction verified.",
+    },
+    logStore,
+  );
   const activation = await store.activateUserPlus({
     txRef: payment.txRef,
     userId: payment.userId,
@@ -249,14 +324,56 @@ async function applyVerifiedPayment(
     durationDays: plan.durationDays,
     paidAt,
   });
+  if (activation.activated) {
+    await recordPaymentLog(
+      {
+        paymentId: payment.id,
+        txRef: payment.txRef,
+        flwTransactionId,
+        event: "plus.activated",
+        source,
+        status: "successful",
+        message: `Sabi Plus access activated for ${plan.durationDays} days.`,
+      },
+      logStore,
+    );
+  }
   if (sendReceiptFn) {
-    void sendReceiptFn({
-      toEmail: payment.customerEmail,
-      planName: plan.name,
-      amountNgn: payment.amountNgn,
-      txRef: payment.txRef,
-      paidAt,
-    }).catch(() => undefined);
+    try {
+      await sendReceiptFn({
+        toEmail: payment.customerEmail,
+        planName: plan.name,
+        amountNgn: payment.amountNgn,
+        txRef: payment.txRef,
+        paidAt,
+      });
+      await recordPaymentLog(
+        {
+          paymentId: payment.id,
+          txRef: payment.txRef,
+          flwTransactionId,
+          event: "receipt.sent",
+          source,
+          status: "successful",
+          message: "Payment receipt email dispatched.",
+        },
+        logStore,
+      );
+    } catch {
+      await recordPaymentLog(
+        {
+          paymentId: payment.id,
+          txRef: payment.txRef,
+          flwTransactionId,
+          event: "receipt.failed",
+          source,
+          status: "successful",
+          providerCode: "smtp_failed",
+          message: "Payment verified but receipt email failed.",
+        },
+        logStore,
+      );
+    }
   }
   return {
     ok: true,
@@ -272,6 +389,8 @@ async function verifyAgainstProvider(
   payment: PaymentRecord,
   transactionId: string | undefined,
   store: PaymentStore,
+  logStore: PaymentLogStore,
+  source: PaymentLogSource,
   options?: PaymentServiceOptions,
 ): Promise<PaymentVerifyResult> {
   const config = getFlutterwaveConfig(options?.env);
@@ -284,6 +403,19 @@ async function verifyAgainstProvider(
       )
     : null;
   if (!verified) {
+    await recordPaymentLog(
+      {
+        paymentId: payment.id,
+        txRef: payment.txRef,
+        flwTransactionId: transactionId ?? payment.flwTransactionId,
+        event: "verify.activating",
+        source,
+        status: "activating",
+        providerCode: "provider_unreachable",
+        message: "Flutterwave verification did not return a confirmed status yet.",
+      },
+      logStore,
+    );
     return {
       ok: false,
       status: "activating",
@@ -292,32 +424,40 @@ async function verifyAgainstProvider(
     };
   }
   if (verified.status !== "successful") {
-    return markFailed(
+    return markFailed({
       store,
+      logStore,
+      source,
       payment,
-      verified.status ?? "unknown",
-      "Payment was not completed. Your account remains on the free plan.",
-    );
+      event: "verify.failed",
+      rawStatus: verified.status ?? "unknown",
+      error: "Payment was not completed. Your account remains on the free plan.",
+    });
   }
   const validMatch =
     Number(verified.amount) >= payment.amountNgn &&
     verified.tx_ref === payment.txRef &&
     String(verified.currency ?? "").toUpperCase() === "NGN";
   if (!validMatch) {
-    return markFailed(
+    return markFailed({
       store,
+      logStore,
+      source,
       payment,
-      "amount_or_currency_mismatch",
-      "Payment verification mismatch. Please contact support before retrying.",
-    );
+      event: "verify.mismatch",
+      rawStatus: "amount_or_currency_mismatch",
+      error: "Payment verification mismatch. Please contact support before retrying.",
+    });
   }
-  return applyVerifiedPayment(
+  return applyVerifiedPayment({
     payment,
     verified,
     store,
-    getSabiPlusPlans(options?.env),
-    options?.sendReceiptFn,
-  );
+    logStore,
+    source,
+    plans: getSabiPlusPlans(options?.env),
+    sendReceiptFn: options?.sendReceiptFn,
+  });
 }
 
 /**
@@ -328,14 +468,43 @@ export async function verifyFlutterwavePayment(
   options?: PaymentServiceOptions,
 ): Promise<PaymentVerifyResult> {
   const store = options?.store ?? getDefaultPaymentStore();
+  const logStore = options?.logStore ?? getDefaultPaymentLogStore();
+  const source: PaymentLogSource = options?.source ?? "verify_api";
   const cleanTxRef = params.txRef?.split(",")[0]?.trim() || undefined;
   const cleanTransactionId = params.transactionId?.split(",")[0]?.trim() || undefined;
   let payment = cleanTxRef ? await store.findByTxRef(cleanTxRef) : null;
   if (!payment && cleanTransactionId) {
     payment = await store.findByTransactionId(cleanTransactionId);
   }
-  if (!payment) return { ok: false, status: "not_found", error: "Payment reference not found." };
+  if (!payment) {
+    await recordPaymentLog(
+      {
+        txRef: cleanTxRef,
+        flwTransactionId: cleanTransactionId,
+        event: "verify.not_found",
+        source,
+        status: "not_found",
+        message: "No payment record matched callback reference or transaction ID.",
+      },
+      logStore,
+    );
+    return { ok: false, status: "not_found", error: "Payment reference not found." };
+  }
   if (payment.status === "successful") {
+    await recordPaymentLog(
+      {
+        paymentId: payment.id,
+        txRef: payment.txRef,
+        flwTransactionId: payment.flwTransactionId,
+        event: "verify.idempotent",
+        source,
+        status: "successful",
+        amountNgn: payment.amountNgn,
+        currency: payment.currency,
+        message: "Repeated verification returned already-confirmed payment.",
+      },
+      logStore,
+    );
     return {
       ok: true,
       status: "successful",
@@ -350,6 +519,18 @@ export async function verifyFlutterwavePayment(
       status: "cancelled",
       providerRawStatus: "cancelled",
     });
+    await recordPaymentLog(
+      {
+        paymentId: payment.id,
+        txRef: payment.txRef,
+        event: "checkout.cancelled",
+        source,
+        status: "cancelled",
+        providerCode: "cancelled",
+        message: "Student cancelled checkout on Flutterwave.",
+      },
+      logStore,
+    );
     return {
       ok: false,
       status: "cancelled",
@@ -357,5 +538,5 @@ export async function verifyFlutterwavePayment(
       payment: updated ?? payment,
     };
   }
-  return verifyAgainstProvider(payment, cleanTransactionId, store, options);
+  return verifyAgainstProvider(payment, cleanTransactionId, store, logStore, source, options);
 }
