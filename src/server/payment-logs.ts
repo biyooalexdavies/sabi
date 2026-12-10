@@ -193,4 +193,3 @@ export async function recordPaymentLog(
 ): Promise<PaymentLogRecord> {
   return logStore.append(input);
 }
-
