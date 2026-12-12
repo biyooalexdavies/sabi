@@ -115,6 +115,7 @@ export interface VerifiedSourceView {
 }
 
 export interface ChatExchangeState {
+  threadId?: string | null;
   question: string;
   answer: string;
   routeProvider: AiProviderId | null;
@@ -142,6 +143,7 @@ interface ParsedChatFrame {
   classifierModel?: string | null;
   confidenceLabel?: string;
   sources?: VerifiedSourceView[];
+  threadId?: string | null;
   error?: string;
 }
 
@@ -170,6 +172,7 @@ function applyChatFrame(
       ...prev,
       isStreaming: false,
       sourcesLoading: false,
+      threadId: frame.threadId !== undefined ? frame.threadId : prev.threadId,
       routeProvider: frame.provider ?? prev.routeProvider,
       routeComplexity: frame.complexity ?? prev.routeComplexity,
       routeModel: frame.model ?? prev.routeModel,
@@ -192,22 +195,30 @@ export async function requestChatStream(
   mode: "ask" | "research",
   onUpdate: (updater: (prev: ChatExchangeState | null) => ChatExchangeState | null) => void,
   provider: AiProvider = "auto",
-): Promise<boolean> {
+  threadId: string | null = null,
+): Promise<{ ok: boolean; threadId: string | null }> {
   const response = await fetch(getChatApiEndpoint(provider), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, mode, routingMode: provider, stream: true }),
+    body: JSON.stringify({
+      question,
+      mode,
+      routingMode: provider,
+      threadId: threadId ?? undefined,
+      stream: true,
+    }),
   });
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
     const msg = data?.error ?? "Unable to answer right now. Please try again.";
     onUpdate((p) => (p ? { ...p, isStreaming: false, sourcesLoading: false, error: msg } : p));
-    return false;
+    return { ok: false, threadId: null };
   }
   if (!response.body) throw new Error("Missing response body.");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let savedThreadId: string | null = threadId;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -217,10 +228,13 @@ export async function requestChatStream(
     for (const line of lines) {
       if (!line.trim()) continue;
       const frame = JSON.parse(line) as ParsedChatFrame;
+      if (frame.type === "done" && frame.threadId) {
+        savedThreadId = frame.threadId;
+      }
       onUpdate((prev) => applyChatFrame(prev, frame));
     }
   }
-  return true;
+  return { ok: true, threadId: savedThreadId };
 }
 
 function renderInlineSegments(text: string) {

@@ -94,6 +94,17 @@ export function getModeEnergyCost(mode: StudyMode): number {
   return mode === "research" ? RESEARCH_ENERGY_COST : QUESTION_ENERGY_COST;
 }
 
+export interface RecentChatSummary {
+  id: string;
+  title: string;
+  mode: string;
+  lastProvider: string | null;
+  lastModel: string | null;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DashboardShellContextValue {
   activeView: DashboardViewId;
   setActiveView: (view: DashboardViewId) => void;
@@ -105,6 +116,13 @@ export interface DashboardShellContextValue {
   startNewChat: () => void;
   dailyEnergy: number;
   streakDays: number;
+  recentChats: RecentChatSummary[];
+  historyLoading: boolean;
+  activeThreadId: string | null;
+  setActiveThreadId: (threadId: string | null) => void;
+  selectThread: (threadId: string, mode?: string) => void;
+  deleteThread: (threadId: string) => Promise<boolean>;
+  refreshHistory: () => Promise<void>;
 }
 
 const DashboardShellContext = createContext<DashboardShellContextValue | null>(null);

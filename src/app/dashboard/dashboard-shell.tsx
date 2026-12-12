@@ -9,6 +9,7 @@ import {
   FREE_DAILY_ENERGY,
   DashboardShellProvider,
   type DashboardViewId,
+  type RecentChatSummary,
   type StudyMode,
 } from "./dashboard-state";
 import styles from "./dashboard.module.css";
@@ -17,9 +18,12 @@ function SidebarContent(props: {
   sidebarOpen: boolean;
   activeView: DashboardViewId;
   lowDataMode: boolean;
+  recentChats: RecentChatSummary[];
+  activeThreadId: string | null;
   onCloseSidebar: () => void;
   onNewChat: () => void;
   onSelectView: (view: DashboardViewId) => void;
+  onSelectThread: (threadId: string, mode: string) => void;
   onToggleLowData: () => void;
   onLogout: (e: MouseEvent<HTMLAnchorElement>) => void;
 }) {
@@ -66,7 +70,27 @@ function SidebarContent(props: {
         </nav>
         <div className={styles.emptyChats}>
           <p className={styles.sectionCaption}>Recent chats (90 days)</p>
-          <p>[No past chats yet]</p>
+          {props.recentChats.length === 0 ? (
+            <p>[No past chats yet]</p>
+          ) : (
+            <div className={styles.navList} aria-label="Recent chats list">
+              {props.recentChats.slice(0, 5).map((chat) => {
+                const isSelected = chat.id === props.activeThreadId;
+                return (
+                  <button
+                    key={chat.id}
+                    type="button"
+                    aria-current={isSelected ? "true" : undefined}
+                    className={`${styles.navItem} ${isSelected ? styles.navItemActive : ""}`}
+                    style={{ fontSize: "var(--font-size-xs)" }}
+                    onClick={() => props.onSelectThread(chat.id, chat.mode)}
+                  >
+                    {chat.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -100,8 +124,33 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [studyMode, setStudyMode] = useState<StudyMode>("ask");
   const [lowDataMode, setLowDataMode] = useState(false);
   const [newChatSignal, setNewChatSignal] = useState(0);
+  const [recentChats, setRecentChats] = useState<RecentChatSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const dailyEnergy = FREE_DAILY_ENERGY;
   const streakDays = 0;
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const res = await fetch("/api/chats");
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        threads?: RecentChatSummary[];
+      } | null;
+      if (data?.ok && Array.isArray(data.threads)) {
+        setRecentChats(data.threads);
+      }
+    } catch {
+      // Keep cached sidebar history when offline
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -119,7 +168,41 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     setSidebarOpen(false);
   }, []);
 
+  const handleSelectThread = useCallback((threadId: string, mode?: string) => {
+    setActiveThreadId(threadId);
+    const nextMode: StudyMode = mode === "research" ? "research" : "ask";
+    setStudyMode(nextMode);
+    setActiveView(nextMode === "research" ? "research" : "chat");
+    setSidebarOpen(false);
+  }, []);
+
+  const handleDeleteThread = useCallback(
+    async (threadId: string) => {
+      const previous = recentChats;
+      setRecentChats((list) => list.filter((item) => item.id !== threadId));
+      if (activeThreadId === threadId) {
+        setActiveThreadId(null);
+        setNewChatSignal((prev) => prev + 1);
+      }
+      try {
+        const res = await fetch(`/api/chats/${encodeURIComponent(threadId)}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          setRecentChats(previous);
+          return false;
+        }
+        return true;
+      } catch {
+        setRecentChats(previous);
+        return false;
+      }
+    },
+    [activeThreadId, recentChats],
+  );
+
   const handleNewChat = useCallback(() => {
+    setActiveThreadId(null);
     setActiveView("chat");
     setStudyMode("ask");
     setNewChatSignal((prev) => prev + 1);
@@ -155,6 +238,13 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         startNewChat: handleNewChat,
         dailyEnergy,
         streakDays,
+        recentChats,
+        historyLoading,
+        activeThreadId,
+        setActiveThreadId,
+        selectThread: handleSelectThread,
+        deleteThread: handleDeleteThread,
+        refreshHistory,
       }}
     >
       <div className={styles.shell} data-low-data={lowDataMode ? "true" : "false"}>
@@ -175,9 +265,12 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
             sidebarOpen={sidebarOpen}
             activeView={activeView}
             lowDataMode={lowDataMode}
+            recentChats={recentChats}
+            activeThreadId={activeThreadId}
             onCloseSidebar={() => setSidebarOpen(false)}
             onNewChat={handleNewChat}
             onSelectView={handleSelectView}
+            onSelectThread={handleSelectThread}
             onToggleLowData={() => setLowDataMode((prev) => !prev)}
             onLogout={(e) => void handleLogout(e)}
           />
