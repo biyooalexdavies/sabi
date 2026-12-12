@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDefaultUserStore, verifyActiveSession } from "@/server/auth";
+import {
+  createPersistedNdjsonResponse,
+  persistCompletedChatExchange,
+} from "@/server/chat-persistence-helper";
 import { runRoutedChat, streamRoutedChat } from "@/server/chat-router";
 import { F3_MAX_QUESTION_CHARS } from "@/server/limits";
 import { checkAuthRateLimit, extractClientIp } from "@/server/rate-limit";
@@ -13,6 +17,7 @@ const routedBodySchema = z.object({
   routingMode: z.enum(["auto", "gemini", "deepseek"]).default("auto"),
   level: z.enum(["100L", "200L", "300L", "400L", "500L", "600L"]).optional(),
   department: z.string().trim().max(80).optional(),
+  threadId: z.string().trim().min(1).max(64).optional(),
   stream: z.boolean().optional(),
 });
 
@@ -52,36 +57,6 @@ async function parseRoutedRequest(
   return NextResponse.json({ ok: false, error }, { status: 400 });
 }
 
-function createNdjsonRoutedResponse(
-  input: z.infer<typeof routedBodySchema> & { userId: string },
-): Response {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      try {
-        for await (const frame of streamRoutedChat(input)) {
-          controller.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
-        }
-      } catch {
-        const err = {
-          type: "error",
-          error: "We could not generate an answer right now. Please retry; no Energy was charged.",
-        };
-        controller.enqueue(encoder.encode(`${JSON.stringify(err)}\n`));
-      } finally {
-        controller.close();
-      }
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/x-ndjson; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-    },
-  });
-}
-
 export async function POST(request: Request): Promise<Response> {
   const token = extractSessionCookie(request);
   const userId = token ? await verifyActiveSession(token, { trackActivity: true }) : null;
@@ -117,12 +92,37 @@ export async function POST(request: Request): Promise<Response> {
     level: parsed.level,
     department: parsed.department,
   };
-  if (parsed.stream) return createNdjsonRoutedResponse(aiInput);
+  if (parsed.stream) {
+    return createPersistedNdjsonResponse({
+      frames: streamRoutedChat(aiInput),
+      userId,
+      threadId: parsed.threadId,
+      question: parsed.question,
+      mode: parsed.mode,
+      defaultProvider: parsed.routingMode === "deepseek" ? "deepseek" : "gemini",
+    });
+  }
 
   const result = await runRoutedChat(aiInput);
   if (!result.ok) {
     const status = result.error.includes("exceeds") || result.error.includes("enter") ? 400 : 503;
     return NextResponse.json({ ok: false, error: result.error }, { status });
   }
-  return NextResponse.json(result, { status: 200 });
+  const savedThreadId = await persistCompletedChatExchange({
+    userId,
+    threadId: parsed.threadId,
+    question: parsed.question,
+    answer: result.text,
+    mode: parsed.mode,
+    provider: result.provider,
+    model: result.model,
+    complexity: result.complexity,
+    routeReason: result.routeReason,
+    classifiedBy: result.classifiedBy,
+    classifierModel: result.classifierModel,
+    confidenceLabel: result.confidenceLabel,
+    sources: result.sources,
+    searchEntryPointHtml: result.searchEntryPointHtml,
+  });
+  return NextResponse.json({ ...result, threadId: savedThreadId }, { status: 200 });
 }
