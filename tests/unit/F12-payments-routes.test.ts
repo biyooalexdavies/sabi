@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { GET, POST } from "@/app/api/payments/route";
-import { POST as WEBHOOK_POST } from "@/app/api/payments/webhook/route";
+import { GET as WEBHOOK_GET, POST as WEBHOOK_POST } from "@/app/api/payments/webhook/route";
 import { clearRecordedLogs } from "@/server/logger";
 import { clearRecordedTestMails, sendPaymentReceiptEmail } from "@/server/mailer";
 
@@ -171,5 +171,69 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
       paidAt: new Date("2026-12-10T00:00:00Z"),
     });
     expect(receipt.ok).toBe(true);
+  });
+
+  it("reports webhook readiness via GET, enforces schema/unconfigured guards, and retries on E11 outage", async () => {
+    delete process.env.FLW_SECRET_HASH;
+    const unconfiguredGet = await WEBHOOK_GET();
+    expect(unconfiguredGet.status).toBe(200);
+    expect(await unconfiguredGet.json()).toEqual({
+      ok: true,
+      endpoint: "/api/payments/webhook",
+      configured: false,
+    });
+
+    const missingSecretPost = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "any" },
+        body: JSON.stringify({ event: "charge.completed", data: { id: 10, tx_ref: "TX-1" } }),
+      }),
+    );
+    expect(missingSecretPost.status).toBe(503);
+
+    process.env.FLW_SECRET_HASH = "test-webhook-hash";
+    const configuredGet = await WEBHOOK_GET();
+    expect(await configuredGet.json()).toEqual({
+      ok: true,
+      endpoint: "/api/payments/webhook",
+      configured: true,
+    });
+
+    const badSchema = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "test-webhook-hash" },
+        body: JSON.stringify({ data: { tx_ref: "" } }),
+      }),
+    );
+    expect(badSchema.status).toBe(400);
+
+    const pingIgnored = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "test-webhook-hash" },
+        body: JSON.stringify({ event: "webhook.ping", data: {} }),
+      }),
+    );
+    expect(pingIgnored.status).toBe(200);
+    expect(await pingIgnored.json()).toEqual({ ok: true, ignored: true });
+
+    mockVerifyPayment.mockResolvedValueOnce({
+      ok: false,
+      status: "activating",
+      error: "Payment received, activating shortly.",
+    });
+    const retryable = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "test-webhook-hash" },
+        body: JSON.stringify({
+          event: "charge.completed",
+          data: { id: 505, tx_ref: "SABI-WEEKLY-505" },
+        }),
+      }),
+    );
+    expect(retryable.status).toBe(503);
   });
 });
