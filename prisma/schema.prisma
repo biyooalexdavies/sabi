@@ -79,7 +79,7 @@ model Payment {
   txRef             String    @unique
   flwTransactionId  String?   @unique
   planCode          String
-  amountNgn         Int
+  amountMinor       Int
   currency          String    @default("NGN")
   status            String    @default("pending")
   paymentType       String?
@@ -105,7 +105,7 @@ model PaymentLog {
   event            String
   source           String
   status           String?
-  amountNgn        Int?
+  amountMinor      Int?
   currency         String?
   providerCode     String?
   message          String?
