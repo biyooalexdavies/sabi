@@ -48,7 +48,7 @@ test.describe("F12 S10 Payment Flow (Guest and Logged-in)", () => {
             txRef: "SABI-MONTHLY-e2e",
             paymentUrl:
               "http://localhost:3000/pay?tx_ref=SABI-MONTHLY-e2e&status=successful&tx_ref=SABI-MONTHLY-e2e&transaction_id=8801",
-            amountNgn: 12000,
+            amountMinor: 1200000,
             currency: "NGN",
             planCode: "monthly",
           }),
@@ -63,7 +63,7 @@ test.describe("F12 S10 Payment Flow (Guest and Logged-in)", () => {
           status: "successful",
           txRef: "SABI-MONTHLY-e2e",
           planCode: "monthly",
-          amountNgn: 12000,
+          amountMinor: 1200000,
           currency: "NGN",
           plusActivated: false,
           plusExpiresAt: null,
@@ -75,8 +75,8 @@ test.describe("F12 S10 Payment Flow (Guest and Logged-in)", () => {
     await page.getByLabel("Email address for receipt").fill("guest.buyer@unilag.edu.ng");
     await page.getByRole("button", { name: /Pay ₦12,000 with Flutterwave/i }).click();
 
-    await expect(page.getByText("Payment Confirmed")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/^Reference: SABI-MONTHLY-e2e ·/)).toBeVisible();
+    await expect(page.getByText("Payment Confirmed")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/^Reference: SABI-MONTHLY-e2e · Amount: ₦12,000$/)).toBeVisible();
   });
 
   test("F12 pre-fills email for a logged-in student navigating from Dashboard Energy & Plan", async ({

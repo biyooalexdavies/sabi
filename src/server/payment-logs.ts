@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { toMinorUnits } from "@/server/currency";
 import { getPrismaClient } from "@/server/db";
 
 export type PaymentLogEvent =
@@ -43,7 +42,6 @@ export interface AppendPaymentLogInput {
   source: PaymentLogSource;
   status?: string | null;
   amountMinor?: number | null;
-  amountNgn?: number | null;
   currency?: string | null;
   providerCode?: string | null;
   message?: string | null;
@@ -105,12 +103,6 @@ export function buildValidatedPaymentLog(input: AppendPaymentLogInput) {
   if (!ALLOWED_SOURCES.has(input.source)) {
     throw new Error("Disallowed payment log source.");
   }
-  const resolvedMinor =
-    typeof input.amountMinor === "number"
-      ? input.amountMinor
-      : typeof input.amountNgn === "number"
-        ? toMinorUnits(input.amountNgn, input.currency ?? "NGN")
-        : null;
   return {
     paymentId: assertNoSensitiveData(input.paymentId, "paymentId"),
     txRef: assertNoSensitiveData(input.txRef, "txRef"),
@@ -118,7 +110,7 @@ export function buildValidatedPaymentLog(input: AppendPaymentLogInput) {
     event: input.event,
     source: input.source,
     status: assertNoSensitiveData(input.status, "status"),
-    amountMinor: resolvedMinor,
+    amountMinor: typeof input.amountMinor === "number" ? input.amountMinor : null,
     currency: assertNoSensitiveData(input.currency, "currency"),
     providerCode: assertNoSensitiveData(input.providerCode, "providerCode"),
     message: assertNoSensitiveData(input.message, "message"),

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { formatMinorCurrency } from "@/server/currency";
 import type { PlanCode, SabiPlusPlan } from "@/server/payment-store";
 
 interface PaymentCheckoutProps {
@@ -21,11 +22,8 @@ interface CallbackVerificationState {
   status: string | null;
   message: string | null;
   txRef: string | null;
-  amountNgn: number | null;
-}
-
-function formatNaira(amount: number): string {
-  return `₦${amount.toLocaleString("en-NG")}`;
+  amountMinor: number | null;
+  currency: string | null;
 }
 
 function PlanCardsGroup(props: {
@@ -65,7 +63,7 @@ function PlanCardsGroup(props: {
           >
             <strong style={{ fontSize: "var(--font-size-base)" }}>{plan.name}</strong>
             <span style={{ fontSize: "var(--font-size-xl)", fontWeight: 700 }}>
-              {formatNaira(plan.amountNgn)}
+              {formatMinorCurrency(plan.amountMinor, plan.currency)}
             </span>
             <span style={{ fontSize: "var(--font-size-xs)" }}>
               {plan.billingLabel} · Up to 150 questions/day
@@ -89,7 +87,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
     status: null,
     message: null,
     txRef: props.initialTxRef,
-    amountNgn: null,
+    amountMinor: null,
+    currency: null,
   });
 
   useEffect(() => {
@@ -106,7 +105,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           status?: string;
           error?: string;
           txRef?: string;
-          amountNgn?: number;
+          amountMinor?: number;
+          currency?: string;
         } | null;
         if (!res.ok || !data?.ok) {
           setVerifyState({
@@ -115,7 +115,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
             status: data?.status ?? "failed",
             message: data?.error ?? "Unable to confirm payment right now. Please try again.",
             txRef: props.initialTxRef,
-            amountNgn: null,
+            amountMinor: null,
+            currency: null,
           });
           return;
         }
@@ -125,7 +126,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           status: data.status ?? "successful",
           message: "Payment verified! Your Sabi Plus access is active and a receipt was emailed.",
           txRef: data.txRef ?? props.initialTxRef,
-          amountNgn: data.amountNgn ?? null,
+          amountMinor: data.amountMinor ?? null,
+          currency: data.currency ?? "NGN",
         });
       })
       .catch(() => {
@@ -135,7 +137,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           status: "activating",
           message: "Payment verification timed out. Please refresh shortly.",
           txRef: props.initialTxRef,
-          amountNgn: null,
+          amountMinor: null,
+          currency: null,
         });
       });
   }, [props.initialTxRef, props.initialTransactionId, props.initialCallbackStatus]);
@@ -219,7 +222,9 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           {verifyState.txRef && (
             <p style={{ fontSize: "var(--font-size-xs)" }}>
               Reference: {verifyState.txRef}
-              {verifyState.amountNgn ? ` · Amount: ${formatNaira(verifyState.amountNgn)}` : ""}
+              {verifyState.amountMinor !== null
+                ? ` · Amount: ${formatMinorCurrency(verifyState.amountMinor, verifyState.currency ?? "NGN")}`
+                : ""}
             </p>
           )}
         </section>
@@ -290,7 +295,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           <button type="submit" className="button-primary" disabled={submitting}>
             {submitting
               ? "Starting checkout..."
-              : `Pay ${activePlan ? formatNaira(activePlan.amountNgn) : ""} with Flutterwave`}
+              : `Pay ${activePlan ? formatMinorCurrency(activePlan.amountMinor, activePlan.currency) : ""} with Flutterwave`}
           </button>
           {props.authenticated ? (
             <Link href="/dashboard" className="button-secondary">

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { toMajorUnits, toMinorUnits } from "@/server/currency";
+import { toMinorUnits } from "@/server/currency";
 import { getPrismaClient } from "@/server/db";
 
 export type PlanCode = "weekly" | "monthly";
@@ -10,7 +10,6 @@ export interface SabiPlusPlan {
   code: PlanCode;
   name: string;
   amountMinor: number;
-  amountNgn: number;
   currency: string;
   durationDays: number;
   billingLabel: string;
@@ -53,7 +52,6 @@ export function getSabiPlusPlans(
       code: "weekly",
       name: "Sabi Plus Weekly",
       amountMinor: toMinorUnits(weeklyNgn, "NGN"),
-      amountNgn: weeklyNgn,
       currency: "NGN",
       durationDays: 7,
       billingLabel: "Weekly (7 days)",
@@ -62,7 +60,6 @@ export function getSabiPlusPlans(
       code: "monthly",
       name: "Sabi Plus Monthly",
       amountMinor: toMinorUnits(monthlyNgn, "NGN"),
-      amountNgn: monthlyNgn,
       currency: "NGN",
       durationDays: 30,
       billingLabel: "Monthly (30 days)",
@@ -95,7 +92,6 @@ export interface PaymentRecord {
   flwTransactionId: string | null;
   planCode: string;
   amountMinor: number;
-  amountNgn: number;
   currency: string;
   status: string;
   paymentType: string | null;
@@ -106,26 +102,14 @@ export interface PaymentRecord {
   updatedAt: Date;
 }
 
-function withCompatRecord<T extends { amountMinor: number; currency: string }>(
-  row: T,
-): T & { amountNgn: number } {
-  return { ...row, amountNgn: toMajorUnits(row.amountMinor, row.currency) };
-}
-
 export interface CreatePaymentInput {
   userId: string | null;
   customerEmail: string;
   customerName: string | null;
   txRef: string;
   planCode: PlanCode;
-  amountMinor?: number;
-  amountNgn?: number;
+  amountMinor: number;
   currency: string;
-}
-
-function resolveCreateAmountMinor(data: CreatePaymentInput): number {
-  if (typeof data.amountMinor === "number") return data.amountMinor;
-  return toMinorUnits(data.amountNgn ?? 0, data.currency);
 }
 
 export interface UpdatePaymentInput {
@@ -206,19 +190,11 @@ export function createInMemoryPaymentStore(seed?: {
   return {
     async createPayment(data) {
       const now = new Date();
-      const amountMinor = resolveCreateAmountMinor(data);
       const record: PaymentRecord = {
         id: `pay_${randomBytes(8).toString("hex")}`,
-        userId: data.userId,
-        customerEmail: data.customerEmail,
-        customerName: data.customerName,
-        txRef: data.txRef,
-        flwTransactionId: null,
-        planCode: data.planCode,
-        amountMinor,
-        amountNgn: toMajorUnits(amountMinor, data.currency),
-        currency: data.currency,
+        ...data,
         status: "pending",
+        flwTransactionId: null,
         paymentType: null,
         providerRawStatus: null,
         paidAt: null,
@@ -334,40 +310,24 @@ export function getDefaultPaymentStore(): PaymentStore {
   if (!prisma) return fb;
 
   return {
-    createPayment: (data) => {
-      const prismaData = {
-        userId: data.userId,
-        customerEmail: data.customerEmail,
-        customerName: data.customerName,
-        txRef: data.txRef,
-        planCode: data.planCode,
-        amountMinor: resolveCreateAmountMinor(data),
-        currency: data.currency,
-      };
-      return tryPrisma(
-        async () => withCompatRecord(await prisma.payment.create({ data: prismaData })),
+    createPayment: (data) =>
+      tryPrisma(
+        () => prisma.payment.create({ data }),
         () => fb.createPayment(data),
-      );
-    },
+      ),
     findByTxRef: (txRef) =>
       tryPrisma(
-        async () => {
-          const row = await prisma.payment.findUnique({ where: { txRef } });
-          return row ? withCompatRecord(row) : null;
-        },
+        () => prisma.payment.findUnique({ where: { txRef } }),
         () => fb.findByTxRef(txRef),
       ),
     findByTransactionId: (flwTransactionId) =>
       tryPrisma(
-        async () => {
-          const row = await prisma.payment.findUnique({ where: { flwTransactionId } });
-          return row ? withCompatRecord(row) : null;
-        },
+        () => prisma.payment.findUnique({ where: { flwTransactionId } }),
         () => fb.findByTransactionId(flwTransactionId),
       ),
     updatePayment: (txRef, data) =>
       tryPrisma(
-        async () => withCompatRecord(await prisma.payment.update({ where: { txRef }, data })),
+        () => prisma.payment.update({ where: { txRef }, data }),
         () => fb.updatePayment(txRef, data),
       ),
     findUserEmailById: (userId) =>
@@ -394,10 +354,7 @@ export function getDefaultPaymentStore(): PaymentStore {
       ),
     listPaymentsForUser: (userId) =>
       tryPrisma(
-        async () =>
-          (
-            await prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "desc" } })
-          ).map(withCompatRecord),
+        () => prisma.payment.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
         () => fb.listPaymentsForUser(userId),
       ),
   };
