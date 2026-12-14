@@ -18,10 +18,10 @@ const TEST_ENV = {
 };
 
 describe("F12 Flutterwave Payment Store & Service", () => {
-  it("loads weekly NGN 3,000 and monthly NGN 12,000 plans cleanly", () => {
+  it("loads weekly 300,000 kobo (₦3,000) and monthly 1,200,000 kobo (₦12,000) plans cleanly", () => {
     const plans = getSabiPlusPlans(TEST_ENV);
-    expect(plans.weekly.amountNgn).toBe(3000);
-    expect(plans.monthly.amountNgn).toBe(12000);
+    expect(plans.weekly.amountMinor).toBe(300000);
+    expect(plans.monthly.amountMinor).toBe(1200000);
 
     const cfg = getFlutterwaveConfig({
       FLW_PUBLIC_KEY: "  pk_test  ",
@@ -50,10 +50,11 @@ describe("F12 Flutterwave Payment Store & Service", () => {
     );
     expect(loggedIn.ok).toBe(true);
     if (loggedIn.ok) {
-      expect(loggedIn.amountNgn).toBe(3000);
+      expect(loggedIn.amountMinor).toBe(300000);
       const saved = await store.findByTxRef(loggedIn.txRef);
       expect(saved?.userId).toBe("usr_pay_1");
       expect(saved?.customerEmail).toBe("student@unilag.edu.ng");
+      expect(saved?.amountMinor).toBe(300000);
       expect(saved?.status).toBe("pending");
     }
 
@@ -63,14 +64,16 @@ describe("F12 Flutterwave Payment Store & Service", () => {
     );
     expect(guest.ok).toBe(true);
     if (guest.ok) {
-      expect(guest.amountNgn).toBe(12000);
+      expect(guest.amountMinor).toBe(1200000);
       const savedGuest = await store.findByTxRef(guest.txRef);
       expect(savedGuest?.userId).toBeNull();
       expect(savedGuest?.customerEmail).toBe("guestpayer@ui.edu.ng");
+      expect(savedGuest?.amountMinor).toBe(1200000);
     }
 
     expect(sentBodies[0]).not.toContain("cardNumber");
     expect(sentBodies[0]).not.toContain("cvv");
+    expect(JSON.parse(sentBodies[0]).amount).toBe(3000);
     expect(JSON.parse(sentBodies[0]).redirect_url).toBe("http://localhost:3000/pay");
 
     const missingGuestEmail = await startFlutterwaveCheckout(
@@ -84,7 +87,7 @@ describe("F12 Flutterwave Payment Store & Service", () => {
     const store = createInMemoryPaymentStore({
       users: [{ id: "usr_pay_2", email: "plus.student@unilag.edu.ng" }],
     });
-    const receipts: Array<{ toEmail: string; amountNgn: number }> = [];
+    const receipts: Array<{ toEmail: string; amountMinor: number; currency: string }> = [];
 
     const initFetch = vi.fn(
       async () =>
@@ -144,7 +147,7 @@ describe("F12 Flutterwave Payment Store & Service", () => {
             { status: 200 },
           ),
         sendReceiptFn: async (r) => {
-          receipts.push({ toEmail: r.toEmail, amountNgn: r.amountNgn });
+          receipts.push({ toEmail: r.toEmail, amountMinor: r.amountMinor, currency: r.currency });
         },
       },
     );
@@ -154,7 +157,9 @@ describe("F12 Flutterwave Payment Store & Service", () => {
       expect(goodVerify.plusExpiresAt).toBeInstanceOf(Date);
     }
     expect((await store.getUserPlusStatus("usr_pay_2")).active).toBe(true);
-    expect(receipts).toEqual([{ toEmail: "plus.student@unilag.edu.ng", amountNgn: 12000 }]);
+    expect(receipts).toEqual([
+      { toEmail: "plus.student@unilag.edu.ng", amountMinor: 1200000, currency: "NGN" },
+    ]);
   });
 
   it("handles E11 verify outage safely and enforces webhook verif-hash", async () => {
@@ -165,7 +170,7 @@ describe("F12 Flutterwave Payment Store & Service", () => {
       customerName: null,
       txRef: "SABI-WEEKLY-abc123",
       planCode: "weekly",
-      amountNgn: 3000,
+      amountMinor: 300000,
       currency: "NGN",
     });
 

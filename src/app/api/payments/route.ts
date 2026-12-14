@@ -70,7 +70,7 @@ async function handleVerifyCallback(params: {
     status: res.status,
     txRef: res.payment.txRef,
     planCode: res.payment.planCode,
-    amountNgn: res.payment.amountNgn,
+    amountMinor: res.payment.amountMinor,
     currency: res.payment.currency,
     plusActivated: res.plusActivated,
     plusExpiresAt: res.plusExpiresAt,

@@ -81,6 +81,7 @@ describe("F12 PaymentLog Audit Trail & Q14 Privacy Guards", () => {
       "verify.idempotent",
     ]);
     expect(logs[0]?.paymentId).toBeTruthy();
+    expect(logs[0]?.amountMinor).toBe(300000);
     expect(logs[1]?.flwTransactionId).toBe("445566");
     expect(logs[1]?.providerCode).toBe("card");
     expect(logs[4]?.source).toBe("webhook");

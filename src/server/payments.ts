@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { toMajorUnits, toMinorUnits } from "@/server/currency";
 import {
   getDefaultPaymentLogStore,
   recordPaymentLog,
@@ -24,7 +25,8 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export type ReceiptMailerFn = (params: {
   toEmail: string;
   planName: string;
-  amountNgn: number;
+  amountMinor: number;
+  currency: string;
   txRef: string;
   paidAt: Date;
 }) => Promise<void>;
@@ -34,8 +36,8 @@ export type CheckoutInitResult =
       ok: true;
       txRef: string;
       paymentUrl: string;
-      amountNgn: number;
-      currency: "NGN";
+      amountMinor: number;
+      currency: string;
       planCode: PlanCode;
     }
   | { ok: false; error: string };
@@ -125,15 +127,16 @@ async function createCheckoutRecordAndLink(params: {
     customerName: params.name ?? null,
     txRef,
     planCode: params.plan.code,
-    amountNgn: params.plan.amountNgn,
-    currency: "NGN",
+    amountMinor: params.plan.amountMinor,
+    currency: params.plan.currency,
   });
+  const gatewayAmount = toMajorUnits(params.plan.amountMinor, params.plan.currency);
   const link = await requestHostedLink(
     params.config,
     {
       tx_ref: txRef,
-      amount: params.plan.amountNgn,
-      currency: "NGN",
+      amount: gatewayAmount,
+      currency: params.plan.currency,
       redirect_url: `${params.config.appUrl}/pay`,
       payment_options: "card,banktransfer,ussd",
       customer: { email: params.email, name: params.name ?? "Sabi Student" },
@@ -154,8 +157,8 @@ async function createCheckoutRecordAndLink(params: {
         event: "checkout.link_failed",
         source: "checkout_api",
         status: "failed",
-        amountNgn: params.plan.amountNgn,
-        currency: "NGN",
+        amountMinor: params.plan.amountMinor,
+        currency: params.plan.currency,
         providerCode: "init_failed",
         message: "Flutterwave checkout initialization did not return a link.",
       },
@@ -173,8 +176,8 @@ async function createCheckoutRecordAndLink(params: {
       event: "checkout.initiated",
       source: "checkout_api",
       status: "pending",
-      amountNgn: params.plan.amountNgn,
-      currency: "NGN",
+      amountMinor: params.plan.amountMinor,
+      currency: params.plan.currency,
       message: `Checkout initiated for ${params.plan.code} plan.`,
     },
     params.logStore,
@@ -183,8 +186,8 @@ async function createCheckoutRecordAndLink(params: {
     ok: true,
     txRef,
     paymentUrl: link,
-    amountNgn: params.plan.amountNgn,
-    currency: "NGN",
+    amountMinor: params.plan.amountMinor,
+    currency: params.plan.currency,
     planCode: params.plan.code,
   };
 }
@@ -271,7 +274,7 @@ async function markFailed(params: {
       event: params.event,
       source: params.source,
       status: "failed",
-      amountNgn: params.payment.amountNgn,
+      amountMinor: params.payment.amountMinor,
       currency: params.payment.currency,
       providerCode: params.rawStatus,
       message: params.error,
@@ -310,7 +313,7 @@ async function applyVerifiedPayment(params: {
       event: "verify.succeeded",
       source,
       status: "successful",
-      amountNgn: payment.amountNgn,
+      amountMinor: payment.amountMinor,
       currency: payment.currency,
       providerCode: verified.payment_type ?? "successful",
       message: "Flutterwave transaction verified.",
@@ -343,7 +346,8 @@ async function applyVerifiedPayment(params: {
       await sendReceiptFn({
         toEmail: payment.customerEmail,
         planName: plan.name,
-        amountNgn: payment.amountNgn,
+        amountMinor: payment.amountMinor,
+        currency: payment.currency,
         txRef: payment.txRef,
         paidAt,
       });
@@ -434,10 +438,16 @@ async function verifyAgainstProvider(
       error: "Payment was not completed. Your account remains on the free plan.",
     });
   }
+  const verifiedCurrency = String(verified.currency ?? "").toUpperCase();
+  const verifiedMajor = Number(verified.amount);
+  const verifiedMinor = Number.isFinite(verifiedMajor)
+    ? toMinorUnits(verifiedMajor, verifiedCurrency || payment.currency)
+    : Number.NaN;
   const validMatch =
-    Number(verified.amount) >= payment.amountNgn &&
+    Number.isFinite(verifiedMinor) &&
+    verifiedMinor >= payment.amountMinor &&
     verified.tx_ref === payment.txRef &&
-    String(verified.currency ?? "").toUpperCase() === "NGN";
+    verifiedCurrency === payment.currency.toUpperCase();
   if (!validMatch) {
     return markFailed({
       store,
@@ -499,7 +509,7 @@ export async function verifyFlutterwavePayment(
         event: "verify.idempotent",
         source,
         status: "successful",
-        amountNgn: payment.amountNgn,
+        amountMinor: payment.amountMinor,
         currency: payment.currency,
         message: "Repeated verification returned already-confirmed payment.",
       },

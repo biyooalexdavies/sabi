@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { z } from "zod";
+import { formatMinorIso } from "@/server/currency";
 
 export interface MailerConfig {
   host: string;
@@ -229,7 +230,8 @@ export async function sendPaymentReceiptEmail(
   params: {
     toEmail: string;
     planName: string;
-    amountNgn: number;
+    amountMinor: number;
+    currency?: string;
     txRef: string;
     paidAt: Date;
   },
@@ -240,7 +242,7 @@ export async function sendPaymentReceiptEmail(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const config = getMailerConfig(options?.env);
   const payUrl = `${config.appUrl}/pay?tx_ref=${encodeURIComponent(params.txRef)}`;
-  const formattedAmount = `NGN ${params.amountNgn.toLocaleString("en-NG")}`;
+  const formattedAmount = formatMinorIso(params.amountMinor, params.currency ?? "NGN");
   const payload: MailPayload = {
     from: config.from,
     to: params.toEmail.trim().toLowerCase(),

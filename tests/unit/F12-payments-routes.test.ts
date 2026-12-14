@@ -32,14 +32,16 @@ vi.mock("@/server/payments", () => ({
     weekly: {
       code: "weekly",
       name: "Sabi Plus Weekly",
-      amountNgn: 3000,
+      amountMinor: 300000,
+      currency: "NGN",
       durationDays: 7,
       billingLabel: "Weekly (7 days)",
     },
     monthly: {
       code: "monthly",
       name: "Sabi Plus Monthly",
-      amountNgn: 12000,
+      amountMinor: 1200000,
+      currency: "NGN",
       durationDays: 30,
       billingLabel: "Monthly (30 days)",
     },
@@ -64,7 +66,7 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
       ok: true,
       txRef: "SABI-WEEKLY-guest1",
       paymentUrl: "https://checkout.flw/guest1",
-      amountNgn: 3000,
+      amountMinor: 300000,
       currency: "NGN",
       planCode: "weekly",
     });
@@ -87,7 +89,7 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
       ok: true,
       txRef: "SABI-MONTHLY-acct1",
       paymentUrl: "https://checkout.flw/acct1",
-      amountNgn: 12000,
+      amountMinor: 1200000,
       currency: "NGN",
       planCode: "monthly",
     });
@@ -118,11 +120,11 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
     const catalog = (await catalogRes.json()) as {
       authenticated: boolean;
       accountEmail: string;
-      plans: Array<{ amountNgn: number }>;
+      plans: Array<{ amountMinor: number }>;
     };
     expect(catalog.authenticated).toBe(true);
     expect(catalog.accountEmail).toBe("student@ui.edu.ng");
-    expect(catalog.plans.map((p) => p.amountNgn)).toEqual([3000, 12000]);
+    expect(catalog.plans.map((p) => p.amountMinor)).toEqual([300000, 1200000]);
 
     mockVerifyPayment.mockResolvedValueOnce({
       ok: false,
@@ -166,7 +168,8 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
     const receipt = await sendPaymentReceiptEmail({
       toEmail: "payer@unilag.edu.ng",
       planName: "Sabi Plus Weekly",
-      amountNgn: 3000,
+      amountMinor: 300000,
+      currency: "NGN",
       txRef: "SABI-WEEKLY-1",
       paidAt: new Date("2026-12-10T00:00:00Z"),
     });
