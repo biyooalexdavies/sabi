@@ -1,10 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { logEvent } from "@/server/logger";
 import { sendPaymentReceiptEmail } from "@/server/mailer";
 import { recordPaymentLog } from "@/server/payment-logs";
 import { getFlutterwaveConfig, verifyFlutterwavePayment } from "@/server/payments";
+import { verifyFlutterwaveWebhookSignature } from "@/server/webhook-verify";
 
 const webhookPayloadSchema = z.object({
   event: z.string().trim().max(80).optional(),
@@ -20,13 +20,6 @@ const webhookPayloadSchema = z.object({
 });
 
 const HANDLED_EVENTS = new Set(["charge.completed", "charge.failed", "transfer.completed"]);
-
-function isValidSecretHash(expected: string | null, received: string | null): boolean {
-  if (!expected || !received) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(received, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 /**
  * GET /api/payments/webhook: reports safe webhook endpoint readiness without exposing secrets.
@@ -44,7 +37,7 @@ export async function GET(): Promise<NextResponse> {
 }
 
 /**
- * POST /api/payments/webhook: validates Flutterwave verif-hash, parses payload, and verifies transaction.
+ * POST /api/payments/webhook: authenticates signature, validates schema, and verifies transaction.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const { secretHash } = getFlutterwaveConfig();
@@ -61,13 +54,19 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const verifHash = request.headers.get("verif-hash");
-  if (!isValidSecretHash(secretHash, verifHash)) {
+  const rawText = await request.text();
+  const signatureOk = verifyFlutterwaveWebhookSignature({
+    secretHash,
+    rawBody: rawText,
+    verifHash: request.headers.get("verif-hash"),
+    hmacSignature: request.headers.get("flutterwave-signature"),
+  });
+  if (!signatureOk) {
     await recordPaymentLog({
       event: "webhook.rejected",
       source: "webhook",
-      providerCode: "invalid_verif_hash",
-      message: "Webhook rejected due to missing or invalid verif-hash.",
+      providerCode: "invalid_webhook_signature",
+      message: "Webhook rejected due to missing or invalid signature.",
     });
     return NextResponse.json(
       { ok: false, error: "Unauthorized webhook request." },
@@ -77,7 +76,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(rawText);
   } catch {
     await recordPaymentLog({
       event: "webhook.rejected",

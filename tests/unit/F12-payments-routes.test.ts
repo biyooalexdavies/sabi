@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { GET, POST } from "@/app/api/payments/route";
 import { GET as WEBHOOK_GET, POST as WEBHOOK_POST } from "@/app/api/payments/webhook/route";
@@ -238,5 +239,51 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
       }),
     );
     expect(retryable.status).toBe(503);
+  });
+
+  it("verifies HMAC-SHA256 flutterwave-signature headers and rejects tampered or missing headers", async () => {
+    process.env.FLW_SECRET_HASH = "test-webhook-hash";
+    const payload = JSON.stringify({
+      event: "charge.completed",
+      data: { id: 901, tx_ref: "SABI-WEEKLY-hmac1" },
+    });
+    const validSig = createHmac("sha256", "test-webhook-hash")
+      .update(payload, "utf8")
+      .digest("base64");
+
+    const missingHeaders = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      }),
+    );
+    expect(missingHeaders.status).toBe(401);
+
+    const badSig = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "flutterwave-signature": "tampered" },
+        body: payload,
+      }),
+    );
+    expect(badSig.status).toBe(401);
+
+    mockVerifyPayment.mockResolvedValueOnce({
+      ok: true,
+      status: "successful",
+      alreadyVerified: false,
+      payment: { txRef: "SABI-WEEKLY-hmac1" },
+      plusActivated: true,
+      plusExpiresAt: new Date(),
+    });
+    const goodHmac = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "flutterwave-signature": validSig },
+        body: payload,
+      }),
+    );
+    expect(goodHmac.status).toBe(200);
   });
 });
