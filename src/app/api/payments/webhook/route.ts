@@ -3,6 +3,11 @@ import { z } from "zod";
 import { logEvent } from "@/server/logger";
 import { sendPaymentReceiptEmail } from "@/server/mailer";
 import { recordPaymentLog } from "@/server/payment-logs";
+import {
+  handleRenewalFailureGrace,
+  processPaymentRefund,
+  toMinorUnits,
+} from "@/server/payment-refunds";
 import { getFlutterwaveConfig, verifyFlutterwavePayment } from "@/server/payments";
 import { verifyFlutterwaveWebhookSignature } from "@/server/webhook-verify";
 
@@ -19,7 +24,13 @@ const webhookPayloadSchema = z.object({
     .optional(),
 });
 
-const HANDLED_EVENTS = new Set(["charge.completed", "charge.failed", "transfer.completed"]);
+const HANDLED_EVENTS = new Set([
+  "charge.completed",
+  "charge.failed",
+  "transfer.completed",
+  "refund.completed",
+  "charge.refunded",
+]);
 
 /**
  * GET /api/payments/webhook: reports safe webhook endpoint readiness without exposing secrets.
@@ -114,6 +125,37 @@ export async function POST(request: Request): Promise<NextResponse> {
     source: "webhook",
     message: "Valid Flutterwave webhook event received.",
   });
+
+  if (eventName === "refund.completed" || eventName === "charge.refunded") {
+    const rawAmount = parsed.data.data?.amount;
+    const currency = parsed.data.data?.currency ?? "NGN";
+    const amountMinor =
+      typeof rawAmount === "number" && rawAmount > 0
+        ? toMinorUnits(rawAmount, currency)
+        : undefined;
+    const refundRes = await processPaymentRefund(
+      { txRef, transactionId, amountMinor, callProvider: false },
+      { source: "webhook" },
+    );
+    return NextResponse.json(
+      { ok: refundRes.ok, status: refundRes.ok ? refundRes.status : "ignored" },
+      { status: 200 },
+    );
+  }
+
+  if (eventName === "charge.failed") {
+    const graceRes = await handleRenewalFailureGrace(
+      { txRef, transactionId },
+      { source: "webhook" },
+    );
+    if (graceRes.handled) {
+      return NextResponse.json(
+        { ok: true, status: "grace", graceEndsAt: graceRes.graceEndsAt },
+        { status: 200 },
+      );
+    }
+  }
+
   const verified = await verifyFlutterwavePayment(
     { txRef, transactionId },
     {

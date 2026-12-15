@@ -11,6 +11,8 @@ const mockFindUserEmailById = vi.fn();
 const mockGetUserPlusStatus = vi.fn();
 const mockStartCheckout = vi.fn();
 const mockVerifyPayment = vi.fn();
+const mockProcessRefund = vi.fn();
+const mockHandleRenewalGrace = vi.fn();
 
 vi.mock("@/server/auth", () => ({
   verifyActiveSession: (...args: unknown[]) => mockVerifyActiveSession(...args),
@@ -50,6 +52,12 @@ vi.mock("@/server/payments", () => ({
   getFlutterwaveConfig: () => ({ secretHash: process.env.FLW_SECRET_HASH || null }),
   startFlutterwaveCheckout: (...args: unknown[]) => mockStartCheckout(...args),
   verifyFlutterwavePayment: (...args: unknown[]) => mockVerifyPayment(...args),
+}));
+
+vi.mock("@/server/payment-refunds", () => ({
+  toMinorUnits: (major: number) => Math.round(major * 100),
+  processPaymentRefund: (...args: unknown[]) => mockProcessRefund(...args),
+  handleRenewalFailureGrace: (...args: unknown[]) => mockHandleRenewalGrace(...args),
 }));
 
 describe("F12 /api/payments and /api/payments/webhook Routes", () => {
@@ -306,5 +314,50 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
       }),
     );
     expect(goodHmac.status).toBe(200);
+  });
+
+  it("handles refund.completed and renewal charge.failed webhooks", async () => {
+    process.env.FLW_SECRET_HASH = "test-webhook-hash";
+    mockProcessRefund.mockResolvedValueOnce({
+      ok: true,
+      status: "partially_refunded",
+      txRef: "SABI-MONTHLY-1",
+      refundedMinor: 600000,
+      remainingMinor: 600000,
+      expiresAt: new Date(),
+    });
+    const refundRes = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "test-webhook-hash" },
+        body: JSON.stringify({
+          event: "refund.completed",
+          data: { id: 707, tx_ref: "SABI-MONTHLY-1", amount: 6000, currency: "NGN" },
+        }),
+      }),
+    );
+    expect(refundRes.status).toBe(200);
+    expect(mockProcessRefund).toHaveBeenCalledWith(
+      { txRef: "SABI-MONTHLY-1", transactionId: "707", amountMinor: 600000, callProvider: false },
+      { source: "webhook" },
+    );
+
+    mockHandleRenewalGrace.mockResolvedValueOnce({
+      handled: true,
+      graceEndsAt: new Date("2026-12-18T00:00:00Z"),
+    });
+    const graceRes = await WEBHOOK_POST(
+      new Request("http://localhost:3000/api/payments/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "verif-hash": "test-webhook-hash" },
+        body: JSON.stringify({
+          event: "charge.failed",
+          data: { id: 808, tx_ref: "SABI-MONTHLY-2" },
+        }),
+      }),
+    );
+    expect(graceRes.status).toBe(200);
+    const graceBody = (await graceRes.json()) as { status: string };
+    expect(graceBody.status).toBe("grace");
   });
 });
