@@ -15,6 +15,11 @@ export type PaymentLogEvent =
   | "webhook.received"
   | "webhook.rejected"
   | "plus.activated"
+  | "refund.initiated"
+  | "refund.partial"
+  | "refund.full"
+  | "subscription.cancelled"
+  | "subscription.grace_started"
   | "receipt.sent"
   | "receipt.failed";
 
@@ -68,6 +73,11 @@ const ALLOWED_EVENTS: ReadonlySet<PaymentLogEvent> = new Set<PaymentLogEvent>([
   "webhook.received",
   "webhook.rejected",
   "plus.activated",
+  "refund.initiated",
+  "refund.partial",
+  "refund.full",
+  "subscription.cancelled",
+  "subscription.grace_started",
   "receipt.sent",
   "receipt.failed",
 ]);

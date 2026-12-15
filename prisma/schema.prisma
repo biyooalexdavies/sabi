@@ -82,12 +82,17 @@ model Payment {
   checkoutUrl       String?
   planCode          String
   amountMinor       Int
+  refundedMinor     Int       @default(0)
   currency          String    @default("NGN")
   status            String    @default("pending")
   paymentType       String?
   providerRawStatus String?
+  autoRenew         Boolean   @default(true)
   paidAt            DateTime?
   expiresAt         DateTime?
+  cancelledAt       DateTime?
+  graceEndsAt       DateTime?
+  refundedAt        DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   user              User?        @relation(fields: [userId], references: [id], onDelete: SetNull)

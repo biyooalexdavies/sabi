@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "payments" ADD COLUMN "refundedMinor" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "autoRenew" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "cancelledAt" TIMESTAMP(3),
+ADD COLUMN "graceEndsAt" TIMESTAMP(3),
+ADD COLUMN "refundedAt" TIMESTAMP(3);
+

@@ -3,8 +3,12 @@ import { z } from "zod";
 import { toMinorUnits } from "@/server/currency";
 import { getPrismaClient } from "@/server/db";
 
+export const F12_GRACE_PERIOD_DAYS = 3;
+
 export type PlanCode = "weekly" | "monthly";
-export type PaymentStatus = "pending" | "successful" | "failed" | "cancelled";
+export type PaymentStatus =
+  "pending" | "successful" | "partially_refunded" | "refunded" | "failed" | "cancelled";
+export type SubscriptionTier = "free" | "plus" | "grace";
 
 export interface SabiPlusPlan {
   code: PlanCode;
@@ -94,12 +98,17 @@ export interface PaymentRecord {
   checkoutUrl: string | null;
   planCode: string;
   amountMinor: number;
+  refundedMinor: number;
   currency: string;
   status: string;
   paymentType: string | null;
   providerRawStatus: string | null;
+  autoRenew: boolean;
   paidAt: Date | null;
   expiresAt: Date | null;
+  cancelledAt: Date | null;
+  graceEndsAt: Date | null;
+  refundedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -121,8 +130,23 @@ export interface UpdatePaymentInput {
   checkoutUrl?: string | null;
   paymentType?: string | null;
   providerRawStatus?: string | null;
+  refundedMinor?: number;
+  autoRenew?: boolean;
   paidAt?: Date | null;
   expiresAt?: Date | null;
+  cancelledAt?: Date | null;
+  graceEndsAt?: Date | null;
+  refundedAt?: Date | null;
+}
+
+export interface UserPlusStatus {
+  active: boolean;
+  tier: SubscriptionTier;
+  inGracePeriod: boolean;
+  autoRenew: boolean;
+  plusExpiresAt: Date | null;
+  cancelledAt: Date | null;
+  graceEndsAt: Date | null;
 }
 
 export interface ClaimSuccessfulInput {
@@ -161,15 +185,81 @@ export interface PaymentStore {
   claimPendingPaymentAsSuccessful(txRef: string, data: ClaimSuccessfulInput): Promise<boolean>;
   findUserEmailById(userId: string): Promise<string | null>;
   activateUserPlus(params: ActivatePlusInput): Promise<PlusActivationResult>;
-  getUserPlusStatus(
-    userId: string,
-    now?: Date,
-  ): Promise<{ active: boolean; plusExpiresAt: Date | null }>;
+  getUserPlusStatus(userId: string, now?: Date): Promise<UserPlusStatus>;
+  findLatestPaidPaymentForUser(userId: string): Promise<PaymentRecord | null>;
   listPaymentsForUser(userId: string): Promise<PaymentRecord[]>;
 }
 
+const PAID_ACCESS_STATUSES = new Set(["successful", "partially_refunded"]);
+
 function addDays(base: Date, days: number): Date {
   return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function computePlusStatusFromPayment(latest: PaymentRecord | null, now: Date): UserPlusStatus {
+  if (!latest || !latest.expiresAt || !PAID_ACCESS_STATUSES.has(latest.status)) {
+    return {
+      active: false,
+      tier: "free",
+      inGracePeriod: false,
+      autoRenew: false,
+      plusExpiresAt: latest?.expiresAt ?? null,
+      cancelledAt: latest?.cancelledAt ?? null,
+      graceEndsAt: null,
+    };
+  }
+  if (latest.expiresAt > now) {
+    return {
+      active: true,
+      tier: "plus",
+      inGracePeriod: false,
+      autoRenew: latest.autoRenew,
+      plusExpiresAt: latest.expiresAt,
+      cancelledAt: latest.cancelledAt,
+      graceEndsAt: null,
+    };
+  }
+  if (latest.autoRenew) {
+    const graceEnd = latest.graceEndsAt ?? addDays(latest.expiresAt, F12_GRACE_PERIOD_DAYS);
+    if (graceEnd > now) {
+      return {
+        active: true,
+        tier: "grace",
+        inGracePeriod: true,
+        autoRenew: true,
+        plusExpiresAt: latest.expiresAt,
+        cancelledAt: latest.cancelledAt,
+        graceEndsAt: graceEnd,
+      };
+    }
+  }
+  return {
+    active: false,
+    tier: "free",
+    inGracePeriod: false,
+    autoRenew: latest.autoRenew,
+    plusExpiresAt: latest.expiresAt,
+    cancelledAt: latest.cancelledAt,
+    graceEndsAt: latest.graceEndsAt,
+  };
+}
+
+function findLatestPaidInMemory(
+  records: Iterable<PaymentRecord>,
+  userId: string | null,
+  email: string | null,
+): PaymentRecord | null {
+  const normalizedEmail = email ? email.toLowerCase() : null;
+  let best: PaymentRecord | null = null;
+  for (const rec of records) {
+    if (!PAID_ACCESS_STATUSES.has(rec.status) || !rec.expiresAt) continue;
+    const matchesUser = userId !== null && rec.userId === userId;
+    const matchesEmail =
+      normalizedEmail !== null && rec.customerEmail.toLowerCase() === normalizedEmail;
+    if (!matchesUser && !matchesEmail) continue;
+    if (!best || rec.expiresAt > best.expiresAt!) best = rec;
+  }
+  return best;
 }
 
 function findLatestExpiry(
@@ -177,17 +267,7 @@ function findLatestExpiry(
   userId: string | null,
   email: string | null,
 ): Date | null {
-  const normalizedEmail = email ? email.toLowerCase() : null;
-  let maxExpiry: Date | null = null;
-  for (const rec of records) {
-    if (rec.status !== "successful" || !rec.expiresAt) continue;
-    const matchesUser = userId !== null && rec.userId === userId;
-    const matchesEmail =
-      normalizedEmail !== null && rec.customerEmail.toLowerCase() === normalizedEmail;
-    if (!matchesUser && !matchesEmail) continue;
-    if (!maxExpiry || rec.expiresAt > maxExpiry) maxExpiry = rec.expiresAt;
-  }
-  return maxExpiry;
+  return findLatestPaidInMemory(records, userId, email)?.expiresAt ?? null;
 }
 
 /**
@@ -229,12 +309,17 @@ export function createInMemoryPaymentStore(seed?: {
         checkoutUrl: null,
         planCode: data.planCode,
         amountMinor: data.amountMinor,
+        refundedMinor: 0,
         currency: data.currency,
         status: "pending",
         paymentType: null,
         providerRawStatus: null,
+        autoRenew: true,
         paidAt: null,
         expiresAt: null,
+        cancelledAt: null,
+        graceEndsAt: null,
+        refundedAt: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -316,8 +401,12 @@ export function createInMemoryPaymentStore(seed?: {
     },
     async getUserPlusStatus(userId, now = new Date()) {
       const email = usersById.get(userId)?.email ?? null;
-      const exp = findLatestExpiry(byTxRef.values(), userId, email);
-      return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
+      const latest = findLatestPaidInMemory(byTxRef.values(), userId, email);
+      return computePlusStatusFromPayment(latest, now);
+    },
+    async findLatestPaidPaymentForUser(userId) {
+      const email = usersById.get(userId)?.email ?? null;
+      return findLatestPaidInMemory(byTxRef.values(), userId, email);
     },
     async listPaymentsForUser(userId) {
       return [...byTxRef.values()]
@@ -340,21 +429,31 @@ async function tryPrisma<T>(run: () => Promise<T>, fb: () => Promise<T>): Promis
   }
 }
 
+async function findLatestPaidPrisma(
+  prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
+  userId: string | null,
+  email: string | null,
+): Promise<PaymentRecord | null> {
+  const filters: Array<Record<string, unknown>> = [];
+  if (userId) filters.push({ userId });
+  if (email) filters.push({ customerEmail: email.toLowerCase() });
+  if (filters.length === 0) return null;
+  return prisma.payment.findFirst({
+    where: {
+      status: { in: ["successful", "partially_refunded"] },
+      expiresAt: { not: null },
+      OR: filters,
+    },
+    orderBy: [{ expiresAt: "desc" }, { createdAt: "desc" }],
+  });
+}
+
 async function findLatestExpiryPrisma(
   prisma: NonNullable<ReturnType<typeof getPrismaClient>>,
   userId: string | null,
   email: string | null,
 ): Promise<Date | null> {
-  const filters: Array<Record<string, unknown>> = [];
-  if (userId) filters.push({ userId });
-  if (email) filters.push({ customerEmail: email.toLowerCase() });
-  if (filters.length === 0) return null;
-  const row = await prisma.payment.findFirst({
-    where: { status: "successful", expiresAt: { not: null }, OR: filters },
-    orderBy: { expiresAt: "desc" },
-    select: { expiresAt: true },
-  });
-  return row?.expiresAt ?? null;
+  return (await findLatestPaidPrisma(prisma, userId, email))?.expiresAt ?? null;
 }
 
 async function activateUserPlusPrisma(
@@ -461,10 +560,21 @@ export function getDefaultPaymentStore(): PaymentStore {
             where: { id: userId },
             select: { email: true },
           });
-          const exp = await findLatestExpiryPrisma(prisma, userId, user?.email ?? null);
-          return { active: Boolean(exp && exp > now), plusExpiresAt: exp };
+          const latest = await findLatestPaidPrisma(prisma, userId, user?.email ?? null);
+          return computePlusStatusFromPayment(latest, now);
         },
         () => fb.getUserPlusStatus(userId, now),
+      ),
+    findLatestPaidPaymentForUser: (userId) =>
+      tryPrisma(
+        async () => {
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+          });
+          return findLatestPaidPrisma(prisma, userId, user?.email ?? null);
+        },
+        () => fb.findLatestPaidPaymentForUser(userId),
       ),
     listPaymentsForUser: (userId) =>
       tryPrisma(
