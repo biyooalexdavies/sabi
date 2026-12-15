@@ -78,6 +78,8 @@ model Payment {
   customerName      String?
   txRef             String    @unique
   flwTransactionId  String?   @unique
+  idempotencyKey    String?   @unique
+  checkoutUrl       String?
   planCode          String
   amountMinor       Int
   currency          String    @default("NGN")

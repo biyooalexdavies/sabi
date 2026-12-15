@@ -3,6 +3,7 @@ import { getPrismaClient } from "@/server/db";
 
 export type PaymentLogEvent =
   | "checkout.initiated"
+  | "checkout.idempotent"
   | "checkout.link_failed"
   | "checkout.cancelled"
   | "verify.not_found"
@@ -55,6 +56,7 @@ export interface PaymentLogStore {
 
 const ALLOWED_EVENTS: ReadonlySet<PaymentLogEvent> = new Set<PaymentLogEvent>([
   "checkout.initiated",
+  "checkout.idempotent",
   "checkout.link_failed",
   "checkout.cancelled",
   "verify.not_found",

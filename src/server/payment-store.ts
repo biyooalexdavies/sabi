@@ -90,6 +90,8 @@ export interface PaymentRecord {
   customerName: string | null;
   txRef: string;
   flwTransactionId: string | null;
+  idempotencyKey: string | null;
+  checkoutUrl: string | null;
   planCode: string;
   amountMinor: number;
   currency: string;
@@ -107,6 +109,7 @@ export interface CreatePaymentInput {
   customerEmail: string;
   customerName: string | null;
   txRef: string;
+  idempotencyKey?: string | null;
   planCode: PlanCode;
   amountMinor: number;
   currency: string;
@@ -115,10 +118,17 @@ export interface CreatePaymentInput {
 export interface UpdatePaymentInput {
   status?: PaymentStatus;
   flwTransactionId?: string | null;
+  checkoutUrl?: string | null;
   paymentType?: string | null;
   providerRawStatus?: string | null;
   paidAt?: Date | null;
   expiresAt?: Date | null;
+}
+
+export interface ClaimSuccessfulInput {
+  flwTransactionId: string | null;
+  paymentType: string | null;
+  paidAt: Date;
 }
 
 export interface ActivatePlusInput {
@@ -139,7 +149,16 @@ export interface PaymentStore {
   createPayment(data: CreatePaymentInput): Promise<PaymentRecord>;
   findByTxRef(txRef: string): Promise<PaymentRecord | null>;
   findByTransactionId(flwTransactionId: string): Promise<PaymentRecord | null>;
+  findByIdempotencyKey(idempotencyKey: string): Promise<PaymentRecord | null>;
+  findRecentPendingCheckout(params: {
+    customerEmail: string;
+    planCode: PlanCode;
+    amountMinor: number;
+    currency: string;
+    since: Date;
+  }): Promise<PaymentRecord | null>;
   updatePayment(txRef: string, data: UpdatePaymentInput): Promise<PaymentRecord | null>;
+  claimPendingPaymentAsSuccessful(txRef: string, data: ClaimSuccessfulInput): Promise<boolean>;
   findUserEmailById(userId: string): Promise<string | null>;
   activateUserPlus(params: ActivatePlusInput): Promise<PlusActivationResult>;
   getUserPlusStatus(
@@ -189,12 +208,29 @@ export function createInMemoryPaymentStore(seed?: {
 
   return {
     async createPayment(data) {
+      if (data.idempotencyKey) {
+        for (const item of byTxRef.values()) {
+          if (item.idempotencyKey === data.idempotencyKey) {
+            const dup = new Error("Duplicate idempotencyKey") as Error & { code?: string };
+            dup.code = "P2002";
+            throw dup;
+          }
+        }
+      }
       const now = new Date();
       const record: PaymentRecord = {
         id: `pay_${randomBytes(8).toString("hex")}`,
-        ...data,
-        status: "pending",
+        userId: data.userId,
+        customerEmail: data.customerEmail,
+        customerName: data.customerName,
+        txRef: data.txRef,
         flwTransactionId: null,
+        idempotencyKey: data.idempotencyKey ?? null,
+        checkoutUrl: null,
+        planCode: data.planCode,
+        amountMinor: data.amountMinor,
+        currency: data.currency,
+        status: "pending",
         paymentType: null,
         providerRawStatus: null,
         paidAt: null,
@@ -212,12 +248,50 @@ export function createInMemoryPaymentStore(seed?: {
       }
       return null;
     },
+    async findByIdempotencyKey(idempotencyKey) {
+      for (const item of byTxRef.values()) {
+        if (item.idempotencyKey === idempotencyKey) return item;
+      }
+      return null;
+    },
+    async findRecentPendingCheckout(params) {
+      const normalized = params.customerEmail.toLowerCase();
+      let latest: PaymentRecord | null = null;
+      for (const item of byTxRef.values()) {
+        if (
+          item.status === "pending" &&
+          item.checkoutUrl &&
+          item.customerEmail.toLowerCase() === normalized &&
+          item.planCode === params.planCode &&
+          item.amountMinor === params.amountMinor &&
+          item.currency === params.currency &&
+          item.createdAt >= params.since
+        ) {
+          if (!latest || item.createdAt > latest.createdAt) latest = item;
+        }
+      }
+      return latest;
+    },
     async updatePayment(txRef, data) {
       const existing = byTxRef.get(txRef);
       if (!existing) return null;
       const updated: PaymentRecord = { ...existing, ...data, updatedAt: new Date() };
       byTxRef.set(txRef, updated);
       return updated;
+    },
+    async claimPendingPaymentAsSuccessful(txRef, data) {
+      const existing = byTxRef.get(txRef);
+      if (!existing || existing.status === "successful") return false;
+      byTxRef.set(txRef, {
+        ...existing,
+        status: "successful",
+        flwTransactionId: data.flwTransactionId,
+        paymentType: data.paymentType,
+        providerRawStatus: "successful",
+        paidAt: data.paidAt,
+        updatedAt: new Date(),
+      });
+      return true;
     },
     findUserEmailById: async (userId) => usersById.get(userId)?.email ?? null,
     async activateUserPlus(params) {
@@ -260,7 +334,8 @@ const globalForPayments = globalThis as unknown as {
 async function tryPrisma<T>(run: () => Promise<T>, fb: () => Promise<T>): Promise<T> {
   try {
     return await run();
-  } catch {
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "P2002") throw err;
     return fb();
   }
 }
@@ -325,10 +400,49 @@ export function getDefaultPaymentStore(): PaymentStore {
         () => prisma.payment.findUnique({ where: { flwTransactionId } }),
         () => fb.findByTransactionId(flwTransactionId),
       ),
+    findByIdempotencyKey: (idempotencyKey) =>
+      tryPrisma(
+        () => prisma.payment.findUnique({ where: { idempotencyKey } }),
+        () => fb.findByIdempotencyKey(idempotencyKey),
+      ),
+    findRecentPendingCheckout: (params) =>
+      tryPrisma(
+        () =>
+          prisma.payment.findFirst({
+            where: {
+              status: "pending",
+              checkoutUrl: { not: null },
+              customerEmail: params.customerEmail.toLowerCase(),
+              planCode: params.planCode,
+              amountMinor: params.amountMinor,
+              currency: params.currency,
+              createdAt: { gte: params.since },
+            },
+            orderBy: { createdAt: "desc" },
+          }),
+        () => fb.findRecentPendingCheckout(params),
+      ),
     updatePayment: (txRef, data) =>
       tryPrisma(
         () => prisma.payment.update({ where: { txRef }, data }),
         () => fb.updatePayment(txRef, data),
+      ),
+    claimPendingPaymentAsSuccessful: (txRef, data) =>
+      tryPrisma(
+        async () => {
+          const claimed = await prisma.payment.updateMany({
+            where: { txRef, status: { not: "successful" } },
+            data: {
+              status: "successful",
+              flwTransactionId: data.flwTransactionId,
+              paymentType: data.paymentType,
+              providerRawStatus: "successful",
+              paidAt: data.paidAt,
+            },
+          });
+          return claimed.count > 0;
+        },
+        () => fb.claimPendingPaymentAsSuccessful(txRef, data),
       ),
     findUserEmailById: (userId) =>
       tryPrisma(
