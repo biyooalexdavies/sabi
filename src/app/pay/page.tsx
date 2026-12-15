@@ -35,7 +35,15 @@ export default async function PayPage(props: {
   const accountEmail = userId ? await store.findUserEmailById(userId) : null;
   const plusStatus = userId
     ? await store.getUserPlusStatus(userId)
-    : { active: false, plusExpiresAt: null };
+    : {
+        active: false,
+        tier: "free" as const,
+        inGracePeriod: false,
+        autoRenew: false,
+        plusExpiresAt: null,
+        cancelledAt: null,
+        graceEndsAt: null,
+      };
   const plans = Object.values(getSabiPlusPlans());
   const params = await props.searchParams;
 
@@ -56,7 +64,10 @@ export default async function PayPage(props: {
           authenticated={Boolean(userId)}
           accountEmail={accountEmail}
           plusActive={plusStatus.active}
+          inGracePeriod={plusStatus.inGracePeriod}
+          autoRenew={plusStatus.autoRenew}
           plusExpiresAt={plusStatus.plusExpiresAt ? plusStatus.plusExpiresAt.toISOString() : null}
+          graceEndsAt={plusStatus.graceEndsAt ? plusStatus.graceEndsAt.toISOString() : null}
           initialTxRef={firstParam(params.tx_ref)}
           initialTransactionId={firstParam(params.transaction_id)}
           initialCallbackStatus={firstParam(params.status)}

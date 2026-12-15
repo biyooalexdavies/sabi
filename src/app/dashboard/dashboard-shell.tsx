@@ -9,6 +9,7 @@ import {
   FREE_DAILY_ENERGY,
   DashboardShellProvider,
   type DashboardViewId,
+  type PlusStatusView,
   type RecentChatSummary,
   type StudyMode,
 } from "./dashboard-state";
@@ -127,8 +128,25 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   const [recentChats, setRecentChats] = useState<RecentChatSummary[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [plusStatus, setPlusStatus] = useState<PlusStatusView | null>(null);
   const dailyEnergy = FREE_DAILY_ENERGY;
   const streakDays = 0;
+
+  const refreshPlusStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/payments/subscription");
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        plusStatus?: PlusStatusView;
+      } | null;
+      if (data?.ok && data.plusStatus) {
+        setPlusStatus(data.plusStatus);
+      }
+    } catch {
+      // Keep cached subscription state when offline
+    }
+  }, []);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -150,7 +168,8 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshHistory();
-  }, [refreshHistory]);
+    void refreshPlusStatus();
+  }, [refreshHistory, refreshPlusStatus]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -245,6 +264,8 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         selectThread: handleSelectThread,
         deleteThread: handleDeleteThread,
         refreshHistory,
+        plusStatus,
+        refreshPlusStatus,
       }}
     >
       <div className={styles.shell} data-low-data={lowDataMode ? "true" : "false"}>
@@ -297,8 +318,33 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
               {dailyEnergy} / {FREE_DAILY_ENERGY} Energy (Resets 00:00 WAT)
             </span>
             <span className={styles.statusChip}>{streakDays} day streak</span>
+            {plusStatus?.tier === "plus" && <span className={styles.statusChip}>Sabi Plus</span>}
             {lowDataMode && <span className={styles.statusChip}>Low-data: Text only</span>}
           </header>
+
+          {plusStatus?.inGracePeriod && (
+            <div
+              role="alert"
+              className={styles.banner}
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--space-2)",
+                margin: "var(--space-2) var(--space-4) 0",
+              }}
+            >
+              <span>
+                Payment update required: please update your payment method or complete payment
+                {plusStatus.graceEndsAt ? ` by ${plusStatus.graceEndsAt.slice(0, 10)}` : ""} (3-day
+                grace period) before your account moves to the Free plan.
+              </span>
+              <Link href="/pay" className="button-secondary">
+                Update payment
+              </Link>
+            </div>
+          )}
 
           {children}
         </div>

@@ -105,6 +105,16 @@ export interface RecentChatSummary {
   updatedAt: string;
 }
 
+export interface PlusStatusView {
+  active: boolean;
+  tier: "free" | "plus" | "grace";
+  inGracePeriod: boolean;
+  autoRenew: boolean;
+  plusExpiresAt: string | null;
+  cancelledAt: string | null;
+  graceEndsAt: string | null;
+}
+
 export interface DashboardShellContextValue {
   activeView: DashboardViewId;
   setActiveView: (view: DashboardViewId) => void;
@@ -123,6 +133,8 @@ export interface DashboardShellContextValue {
   selectThread: (threadId: string, mode?: string) => void;
   deleteThread: (threadId: string) => Promise<boolean>;
   refreshHistory: () => Promise<void>;
+  plusStatus: PlusStatusView | null;
+  refreshPlusStatus: () => Promise<void>;
 }
 
 const DashboardShellContext = createContext<DashboardShellContextValue | null>(null);

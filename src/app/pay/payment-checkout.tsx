@@ -10,7 +10,10 @@ interface PaymentCheckoutProps {
   authenticated: boolean;
   accountEmail: string | null;
   plusActive: boolean;
+  inGracePeriod: boolean;
+  autoRenew: boolean;
   plusExpiresAt: string | null;
+  graceEndsAt: string | null;
   initialTxRef: string | null;
   initialTransactionId: string | null;
   initialCallbackStatus: string | null;
@@ -81,6 +84,9 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [autoRenewEnabled, setAutoRenewEnabled] = useState(props.autoRenew);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
   const [verifyState, setVerifyState] = useState<CallbackVerificationState>({
     loading: Boolean(props.initialTxRef || props.initialTransactionId),
@@ -197,17 +203,78 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
             ? `Signed in as ${props.accountEmail ?? "your Sabi account"}.`
             : "Guest checkout supported: pay now with your email address, or log in to link your account."}
         </p>
-        {props.plusActive && props.plusExpiresAt && (
+        {props.inGracePeriod && (
           <p
-            role="status"
+            role="alert"
             style={{
               border: "var(--border-width-thin) solid var(--color-border)",
               padding: "var(--space-2) var(--space-3)",
               fontSize: "var(--font-size-sm)",
             }}
           >
-            Sabi Plus active until {props.plusExpiresAt.slice(0, 10)}. Paying again extends your
-            plan.
+            Payment update required: your 3-day grace period ends on{" "}
+            {props.graceEndsAt ? props.graceEndsAt.slice(0, 10) : "in 3 days"}. Complete a payment
+            below to keep Sabi Plus before moving to the Free plan.
+          </p>
+        )}
+        {props.plusActive && props.plusExpiresAt && !props.inGracePeriod && (
+          <div
+            role="status"
+            style={{
+              border: "var(--border-width-thin) solid var(--color-border)",
+              padding: "var(--space-2) var(--space-3)",
+              fontSize: "var(--font-size-sm)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--space-2)",
+            }}
+          >
+            <span>
+              {autoRenewEnabled
+                ? `Sabi Plus active until ${props.plusExpiresAt.slice(0, 10)}. Paying again extends your plan.`
+                : `Auto-renewal is disabled. Your Sabi Plus plan ends on ${props.plusExpiresAt.slice(0, 10)}.`}
+            </span>
+            {props.authenticated && autoRenewEnabled && (
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={cancelling}
+                onClick={async () => {
+                  setCancelling(true);
+                  try {
+                    const res = await fetch("/api/payments/subscription", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "cancel" }),
+                    });
+                    const data = (await res.json().catch(() => null)) as {
+                      ok?: boolean;
+                      endsAt?: string;
+                      error?: string;
+                    } | null;
+                    if (res.ok && data?.ok) {
+                      setAutoRenewEnabled(false);
+                      setCancelNotice(
+                        `Auto-renewal disabled. Your Sabi Plus plan ends on ${(data.endsAt ?? props.plusExpiresAt ?? "").slice(0, 10)}.`,
+                      );
+                    } else {
+                      setCancelNotice(data?.error ?? "Unable to cancel auto-renewal.");
+                    }
+                  } finally {
+                    setCancelling(false);
+                  }
+                }}
+              >
+                {cancelling ? "Cancelling..." : "Cancel auto-renewal"}
+              </button>
+            )}
+          </div>
+        )}
+        {cancelNotice && (
+          <p role="status" style={{ fontSize: "var(--font-size-sm)" }}>
+            {cancelNotice}
           </p>
         )}
       </header>

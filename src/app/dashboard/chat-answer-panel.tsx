@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   FREE_DAILY_ENERGY,
   PHOTO_ENERGY_COST,
@@ -11,6 +12,7 @@ import {
   getChatApiEndpoint,
   type AiProvider,
   type DashboardViewId,
+  type PlusStatusView,
 } from "./dashboard-state";
 import { DEFAULT_CLASSIFIER_MODEL, type AiProviderId, type QuestionComplexity } from "@/config/ai";
 import { parseAnswerBlocks, parseInlineEmphasis } from "./format-chat-blocks";
@@ -57,15 +59,62 @@ const SECTION_PANELS: Record<Exclude<DashboardViewId, "chat" | "research">, Sect
 export function SectionPanelView(props: {
   view: Exclude<DashboardViewId, "chat" | "research">;
   lowDataMode: boolean;
+  plusStatus?: PlusStatusView | null;
+  onRefreshPlusStatus?: () => Promise<void>;
   onToggleLowData: () => void;
   onBackToChat: () => void;
 }) {
   const panel = SECTION_PANELS[props.view];
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelMessage, setCancelMessage] = useState<string | null>(null);
+
+  const handleCancelRenewal = async () => {
+    setCancelling(true);
+    setCancelMessage(null);
+    try {
+      const res = await fetch("/api/payments/subscription", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel" }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        endsAt?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.ok) {
+        setCancelMessage(data?.error ?? "Unable to cancel auto-renewal right now.");
+      } else {
+        const endDate = data.endsAt ? data.endsAt.slice(0, 10) : "the end of your billing period";
+        setCancelMessage(`Auto-renewal is off. Your Sabi Plus plan ends on ${endDate}.`);
+        if (props.onRefreshPlusStatus) await props.onRefreshPlusStatus();
+      }
+    } catch {
+      setCancelMessage("Network error while updating subscription. Please try again.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   return (
     <main className={styles.chatContent}>
       <section className={styles.panelCard} aria-label={panel.heading}>
         <h2 style={{ fontSize: "var(--font-size-xl)" }}>{panel.heading}</h2>
         <p style={{ fontSize: "var(--font-size-sm)" }}>{panel.summary}</p>
+        {props.view === "energy" && props.plusStatus?.active && props.plusStatus.plusExpiresAt && (
+          <p role="status" className={styles.banner} style={{ fontSize: "var(--font-size-sm)" }}>
+            {props.plusStatus.inGracePeriod
+              ? `Grace period active until ${props.plusStatus.graceEndsAt?.slice(0, 10) ?? "3 days"}. Please update your payment method.`
+              : props.plusStatus.autoRenew
+                ? `Sabi Plus active (renews after ${props.plusStatus.plusExpiresAt.slice(0, 10)}).`
+                : `Auto-renewal disabled. Your Sabi Plus plan ends on ${props.plusStatus.plusExpiresAt.slice(0, 10)}.`}
+          </p>
+        )}
+        {cancelMessage && (
+          <p role="status" className={styles.banner} style={{ fontSize: "var(--font-size-sm)" }}>
+            {cancelMessage}
+          </p>
+        )}
         <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-sm)" }}>
           {panel.details.map((line) => (
             <li key={line}>{line}</li>
@@ -83,9 +132,21 @@ export function SectionPanelView(props: {
             </button>
           )}
           {props.view === "energy" && (
-            <Link href="/pay" className="button-secondary">
-              Upgrade to Sabi Plus
-            </Link>
+            <>
+              <Link href="/pay" className="button-secondary">
+                {props.plusStatus?.inGracePeriod ? "Update payment" : "Upgrade to Sabi Plus"}
+              </Link>
+              {props.plusStatus?.tier === "plus" && props.plusStatus.autoRenew && (
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={cancelling}
+                  onClick={() => void handleCancelRenewal()}
+                >
+                  {cancelling ? "Cancelling..." : "Cancel auto-renewal"}
+                </button>
+              )}
+            </>
           )}
           <button type="button" className="button-primary" onClick={props.onBackToChat}>
             Back to Ask Sabi

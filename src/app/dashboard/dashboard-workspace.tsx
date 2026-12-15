@@ -296,6 +296,8 @@ export default function DashboardWorkspace() {
       <SectionPanelView
         view={shell.activeView}
         lowDataMode={shell.lowDataMode}
+        plusStatus={shell.plusStatus}
+        onRefreshPlusStatus={shell.refreshPlusStatus}
         onToggleLowData={shell.toggleLowDataMode}
         onBackToChat={() => shell.setActiveView("chat")}
       />
