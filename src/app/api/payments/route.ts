@@ -127,10 +127,18 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const userId = await resolveOptionalUserId(request);
-  const result = await startFlutterwaveCheckout(body, { userId });
+  const idempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined;
+  const result = await startFlutterwaveCheckout(
+    body,
+    idempotencyKey ? { userId, idempotencyKey } : { userId },
+  );
   if (!result.ok) {
     logEvent("payment.failed", { userId: userId ?? "guest" });
-    const status = result.error.includes("temporarily unavailable") ? 503 : 400;
+    const status = result.conflict
+      ? 409
+      : result.error.includes("temporarily unavailable")
+        ? 503
+        : 400;
     return NextResponse.json({ ok: false, error: result.error }, { status });
   }
   logEvent("payment.initiated", { userId: userId ?? "guest" });

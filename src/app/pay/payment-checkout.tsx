@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatMinorCurrency } from "@/server/currency";
 import type { PlanCode, SabiPlusPlan } from "@/server/payment-store";
 
@@ -81,6 +81,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [verifyState, setVerifyState] = useState<CallbackVerificationState>({
     loading: Boolean(props.initialTxRef || props.initialTransactionId),
     ok: false,
@@ -143,16 +144,27 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
       });
   }, [props.initialTxRef, props.initialTransactionId, props.initialCallbackStatus]);
 
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [selectedPlan, email, name]);
+
   const activePlan = props.plans.find((p) => p.code === selectedPlan) ?? props.plans[0];
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFormError(null);
     setSubmitting(true);
+    idempotencyKeyRef.current ??=
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `sabi-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     try {
       const response = await fetch("/api/payments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKeyRef.current,
+        },
         body: JSON.stringify({
           planCode: selectedPlan,
           email: email.trim() || undefined,

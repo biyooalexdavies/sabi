@@ -98,15 +98,36 @@ describe("F12 /api/payments and /api/payments/webhook Routes", () => {
     const authRes = await POST(
       new Request("http://localhost:3000/api/payments", {
         method: "POST",
-        headers: { "Content-Type": "application/json", cookie: "sabi_session=tok" },
+        headers: {
+          "Content-Type": "application/json",
+          cookie: "sabi_session=tok",
+          "Idempotency-Key": "idem-route-key-1",
+        },
         body: JSON.stringify({ planCode: "monthly" }),
       }),
     );
     expect(authRes.status).toBe(200);
     expect(mockStartCheckout).toHaveBeenLastCalledWith(
       { planCode: "monthly" },
-      { userId: "usr_logged_1" },
+      { userId: "usr_logged_1", idempotencyKey: "idem-route-key-1" },
     );
+
+    mockStartCheckout.mockResolvedValueOnce({
+      ok: false,
+      conflict: true,
+      error: "This payment attempt key was already used for a different plan or email.",
+    });
+    const conflictRes = await POST(
+      new Request("http://localhost:3000/api/payments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "idem-route-key-1",
+        },
+        body: JSON.stringify({ planCode: "weekly", email: "other@ui.edu.ng" }),
+      }),
+    );
+    expect(conflictRes.status).toBe(409);
   });
 
   it("returns plans for guests/accounts and verifies Flutterwave callbacks + E11 202 on GET /api/payments", async () => {

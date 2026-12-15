@@ -39,8 +39,9 @@ export type CheckoutInitResult =
       amountMinor: number;
       currency: string;
       planCode: PlanCode;
+      idempotentReplay?: boolean;
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; conflict?: boolean };
 
 export type PaymentVerifyResult =
   | {
@@ -60,6 +61,7 @@ export type PaymentVerifyResult =
 
 export interface PaymentServiceOptions {
   userId?: string | null;
+  idempotencyKey?: string | null;
   source?: PaymentLogSource;
   env?: Record<string, string | undefined>;
   store?: PaymentStore;
@@ -69,6 +71,7 @@ export interface PaymentServiceOptions {
 }
 
 const FLW_BASE_URL = "https://api.flutterwave.com/v3";
+const PENDING_CHECKOUT_REUSE_MS = 10 * 60 * 1000;
 const checkoutBodySchema = z.object({
   planCode: z.enum(["weekly", "monthly"]),
   email: z
@@ -78,6 +81,13 @@ const checkoutBodySchema = z.object({
     .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
     .optional(),
   name: z.string().trim().min(1).max(80).optional(),
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(8)
+    .max(128)
+    .regex(/^[a-zA-Z0-9._:-]+$/)
+    .optional(),
 });
 
 async function resolveCustomerEmail(
@@ -110,8 +120,90 @@ async function requestHostedLink(
   }
 }
 
+function buildReplayResult(existing: PaymentRecord): CheckoutInitResult | null {
+  if (existing.status !== "pending" || !existing.checkoutUrl) return null;
+  return {
+    ok: true,
+    txRef: existing.txRef,
+    paymentUrl: existing.checkoutUrl,
+    amountMinor: existing.amountMinor,
+    currency: existing.currency,
+    planCode: existing.planCode === "monthly" ? "monthly" : "weekly",
+    idempotentReplay: true,
+  };
+}
+
+async function tryReuseCheckout(params: {
+  idempotencyKey: string | null;
+  email: string;
+  plan: SabiPlusPlan;
+  store: PaymentStore;
+  logStore: PaymentLogStore;
+}): Promise<CheckoutInitResult | null> {
+  if (params.idempotencyKey) {
+    const byKey = await params.store.findByIdempotencyKey(params.idempotencyKey);
+    if (byKey) {
+      const sameIntent =
+        byKey.planCode === params.plan.code &&
+        byKey.customerEmail.toLowerCase() === params.email &&
+        byKey.amountMinor === params.plan.amountMinor;
+      if (!sameIntent) {
+        return {
+          ok: false,
+          conflict: true,
+          error: "This payment attempt key was already used for a different plan or email.",
+        };
+      }
+      const replay = buildReplayResult(byKey);
+      if (replay) {
+        await recordPaymentLog(
+          {
+            paymentId: byKey.id,
+            txRef: byKey.txRef,
+            event: "checkout.idempotent",
+            source: "checkout_api",
+            status: byKey.status,
+            amountMinor: byKey.amountMinor,
+            currency: byKey.currency,
+            message: "Reused existing pending checkout via idempotency key.",
+          },
+          params.logStore,
+        );
+        return replay;
+      }
+    }
+  }
+
+  const recent = await params.store.findRecentPendingCheckout({
+    customerEmail: params.email,
+    planCode: params.plan.code,
+    amountMinor: params.plan.amountMinor,
+    currency: params.plan.currency,
+    since: new Date(Date.now() - PENDING_CHECKOUT_REUSE_MS),
+  });
+  const recentReplay = recent ? buildReplayResult(recent) : null;
+  if (recent && recentReplay) {
+    await recordPaymentLog(
+      {
+        paymentId: recent.id,
+        txRef: recent.txRef,
+        event: "checkout.idempotent",
+        source: "checkout_api",
+        status: recent.status,
+        amountMinor: recent.amountMinor,
+        currency: recent.currency,
+        message: "Reused active pending checkout within idempotency window.",
+      },
+      params.logStore,
+    );
+    return recentReplay;
+  }
+  return null;
+}
+
 async function createCheckoutRecordAndLink(params: {
   userId: string | null;
+  idempotencyKey: string | null;
   email: string;
   name?: string;
   plan: SabiPlusPlan;
@@ -120,16 +212,42 @@ async function createCheckoutRecordAndLink(params: {
   logStore: PaymentLogStore;
   fetchFn: FetchLike;
 }): Promise<CheckoutInitResult> {
-  const txRef = `SABI-${params.plan.code.toUpperCase()}-${randomBytes(8).toString("hex")}`;
-  const created = await params.store.createPayment({
-    userId: params.userId,
-    customerEmail: params.email,
-    customerName: params.name ?? null,
-    txRef,
-    planCode: params.plan.code,
-    amountMinor: params.plan.amountMinor,
-    currency: params.plan.currency,
+  const reused = await tryReuseCheckout({
+    idempotencyKey: params.idempotencyKey,
+    email: params.email,
+    plan: params.plan,
+    store: params.store,
+    logStore: params.logStore,
   });
+  if (reused) return reused;
+
+  const txRef = `SABI-${params.plan.code.toUpperCase()}-${randomBytes(8).toString("hex")}`;
+  let created: PaymentRecord;
+  try {
+    created = await params.store.createPayment({
+      userId: params.userId,
+      customerEmail: params.email,
+      customerName: params.name ?? null,
+      txRef,
+      idempotencyKey: params.idempotencyKey,
+      planCode: params.plan.code,
+      amountMinor: params.plan.amountMinor,
+      currency: params.plan.currency,
+    });
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "P2002" && params.idempotencyKey) {
+      const winner = await params.store.findByIdempotencyKey(params.idempotencyKey);
+      const replay = winner ? buildReplayResult(winner) : null;
+      if (replay) return replay;
+      return {
+        ok: false,
+        conflict: true,
+        error: "A payment checkout is already in progress. Please wait a moment and try again.",
+      };
+    }
+    throw err;
+  }
+
   const gatewayAmount = toMajorUnits(params.plan.amountMinor, params.plan.currency);
   const link = await requestHostedLink(
     params.config,
@@ -169,6 +287,7 @@ async function createCheckoutRecordAndLink(params: {
       error: "Could not start payment checkout right now. You have not been charged.",
     };
   }
+  await params.store.updatePayment(txRef, { checkoutUrl: link });
   await recordPaymentLog(
     {
       paymentId: created.id,
@@ -211,8 +330,10 @@ export async function startFlutterwaveCheckout(
   if (!config.secretKey)
     return { ok: false, error: "Payments are temporarily unavailable. Please try again shortly." };
   const plan = getSabiPlusPlans(options?.env)[parsed.data.planCode];
+  const rawKey = options?.idempotencyKey?.trim() || parsed.data.idempotencyKey || null;
   return createCheckoutRecordAndLink({
     userId,
+    idempotencyKey: rawKey,
     email,
     name: parsed.data.name,
     plan,
@@ -298,13 +419,37 @@ async function applyVerifiedPayment(params: {
   const plan = plans[payment.planCode === "monthly" ? "monthly" : "weekly"];
   const flwTransactionId =
     verified.id !== undefined ? String(verified.id) : payment.flwTransactionId;
-  const updated = await store.updatePayment(payment.txRef, {
-    status: "successful",
+  const claimed = await store.claimPendingPaymentAsSuccessful(payment.txRef, {
     flwTransactionId,
     paymentType: verified.payment_type ?? payment.paymentType,
-    providerRawStatus: "successful",
     paidAt,
   });
+  if (!claimed) {
+    const latest = (await store.findByTxRef(payment.txRef)) ?? payment;
+    await recordPaymentLog(
+      {
+        paymentId: latest.id,
+        txRef: latest.txRef,
+        flwTransactionId: latest.flwTransactionId,
+        event: "verify.idempotent",
+        source,
+        status: "successful",
+        amountMinor: latest.amountMinor,
+        currency: latest.currency,
+        message: "Concurrent verification skipped because payment was already claimed.",
+      },
+      logStore,
+    );
+    return {
+      ok: true,
+      status: "successful",
+      alreadyVerified: true,
+      payment: latest,
+      plusActivated: Boolean(latest.userId || latest.expiresAt),
+      plusExpiresAt: latest.expiresAt,
+    };
+  }
+  const updated = (await store.findByTxRef(payment.txRef)) ?? payment;
   await recordPaymentLog(
     {
       paymentId: payment.id,
