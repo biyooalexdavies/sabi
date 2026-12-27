@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ["@google/genai"],
+  serverExternalPackages: ["@google/genai", "@prisma/client", "@prisma/adapter-pg", "pg"],
   onDemandEntries: {
     maxInactiveAge: 15_000,
     pagesBufferLength: 2,
