@@ -19,11 +19,19 @@ export type PaymentLogEvent =
   | "refund.partial"
   | "refund.full"
   | "subscription.cancelled"
+  | "subscription.upgraded"
+  | "subscription.downgraded"
+  | "subscription.prorated_cancel"
   | "subscription.grace_started"
   | "receipt.sent"
-  | "receipt.failed";
+  | "receipt.failed"
+  | "reconcile.started"
+  | "reconcile.missing_created"
+  | "reconcile.status_fixed"
+  | "reconcile.completed"
+  | "reconcile.failed";
 
-export type PaymentLogSource = "checkout_api" | "verify_api" | "webhook";
+export type PaymentLogSource = "checkout_api" | "verify_api" | "webhook" | "cron";
 
 export interface PaymentLogRecord {
   id: string;
@@ -77,15 +85,24 @@ const ALLOWED_EVENTS: ReadonlySet<PaymentLogEvent> = new Set<PaymentLogEvent>([
   "refund.partial",
   "refund.full",
   "subscription.cancelled",
+  "subscription.upgraded",
+  "subscription.downgraded",
+  "subscription.prorated_cancel",
   "subscription.grace_started",
   "receipt.sent",
   "receipt.failed",
+  "reconcile.started",
+  "reconcile.missing_created",
+  "reconcile.status_fixed",
+  "reconcile.completed",
+  "reconcile.failed",
 ]);
 
 const ALLOWED_SOURCES: ReadonlySet<PaymentLogSource> = new Set<PaymentLogSource>([
   "checkout_api",
   "verify_api",
   "webhook",
+  "cron",
 ]);
 
 const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/;

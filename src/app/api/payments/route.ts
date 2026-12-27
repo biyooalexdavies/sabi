@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyActiveSession } from "@/server/auth";
 import { logEvent } from "@/server/logger";
 import { sendPaymentReceiptEmail } from "@/server/mailer";
+import { getProrationQuotesForUser } from "@/server/payment-proration";
 import { getDefaultPaymentStore } from "@/server/payment-store";
 import {
   getSabiPlusPlans,
@@ -94,18 +95,23 @@ export async function GET(request: Request): Promise<NextResponse> {
     return handleVerifyCallback({ txRef, transactionId, callbackStatus, userId });
   }
 
-  const plans = Object.values(getSabiPlusPlans());
+  const plansMap = getSabiPlusPlans();
+  const plans = Object.values(plansMap);
   const store = getDefaultPaymentStore();
   const accountEmail = userId ? await store.findUserEmailById(userId) : null;
   const plusStatus = userId
     ? await store.getUserPlusStatus(userId)
     : { active: false, plusExpiresAt: null };
+  const prorationQuotes = userId
+    ? await getProrationQuotesForUser(userId, { store, plans: plansMap })
+    : null;
   return NextResponse.json({
     ok: true,
     plans,
     authenticated: Boolean(userId),
     accountEmail,
     plusStatus,
+    prorationQuotes,
   });
 }
 

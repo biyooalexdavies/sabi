@@ -8,9 +8,24 @@ const SIZE_CONFIG: Record<
   NonNullable<SabiLogoProps["size"]>,
   { iconPx: number; fontSize: string; gap: string; dotPx: string }
 > = {
-  sm: { iconPx: 24, fontSize: "var(--font-size-lg)", gap: "var(--space-2)", dotPx: "4px" },
-  md: { iconPx: 30, fontSize: "var(--font-size-xl)", gap: "var(--space-2)", dotPx: "5px" },
-  lg: { iconPx: 36, fontSize: "var(--font-size-2xl)", gap: "var(--space-3)", dotPx: "6px" },
+  sm: {
+    iconPx: 24,
+    fontSize: "var(--typography-title-large-font-size)",
+    gap: "var(--space-2)",
+    dotPx: "4px",
+  },
+  md: {
+    iconPx: 30,
+    fontSize: "var(--typography-headline-small-font-size)",
+    gap: "var(--space-2)",
+    dotPx: "5px",
+  },
+  lg: {
+    iconPx: 36,
+    fontSize: "var(--typography-headline-large-font-size)",
+    gap: "var(--space-3)",
+    dotPx: "6px",
+  },
 };
 
 const LOCKUP_STYLE: CSSProperties = {
@@ -60,8 +75,8 @@ export default function SabiLogo({ size = "md" }: SabiLogoProps) {
         <span
           style={{
             fontSize: cfg.fontSize,
-            fontWeight: 700,
-            letterSpacing: "var(--letter-spacing-tight)",
+            fontWeight: "var(--typography-display-small-font-weight)",
+            letterSpacing: "var(--typography-headline-small-letter-spacing)",
             lineHeight: 1,
           }}
         >

@@ -7,7 +7,7 @@ import {
   selectModelTier,
   type AiModelTier,
 } from "@/config/ai";
-import { buildSystemInstruction, sanitizeChatText, stripContactDetails } from "@/server/ai-door";
+import { buildSystemInstruction, sanitizeChatText, wrapUntrustedQuestion } from "@/server/ai-door";
 import type { ChatServiceResult, ChatStreamFrame } from "@/server/chat";
 import { F3_MAX_QUESTION_CHARS, Q1_COMPLETE_ANSWER_TIMEOUT_MS } from "@/server/limits";
 import { logEvent } from "@/server/logger";
@@ -56,7 +56,7 @@ export function buildApprovedDeepSeekPayload(
       model,
       messages: [
         { role: "system", content: buildSystemInstruction(input) },
-        { role: "user", content: stripContactDetails(input.question) },
+        { role: "user", content: wrapUntrustedQuestion(input.question) },
       ],
     },
   };

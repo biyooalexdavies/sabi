@@ -18,26 +18,30 @@
 }
 
 .title {
-  font-size: var(--font-size-2xl);
-  font-weight: 800;
-  line-height: var(--line-height-tight);
+  font-size: var(--typography-headline-large-font-size);
+  font-weight: var(--typography-display-small-font-weight);
+  line-height: var(--typography-headline-large-line-height);
+  letter-spacing: var(--typography-headline-large-letter-spacing);
   margin-bottom: var(--space-4);
 }
 
 .placeholder {
   display: inline-block;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-size: var(--typography-label-large-font-size);
+  font-weight: var(--typography-label-large-font-weight);
+  line-height: var(--typography-label-large-line-height);
+  letter-spacing: var(--typography-label-large-letter-spacing);
   border: var(--border-width-thin) solid var(--color-border);
   padding: var(--space-1) var(--space-2);
   margin-bottom: var(--space-4);
 }
 
 .description {
-  font-size: var(--font-size-hero-desc);
-  line-height: var(--line-height-normal);
+  font-size: var(--typography-body-large-font-size);
+  font-weight: var(--typography-body-large-font-weight);
+  line-height: var(--typography-body-large-line-height);
+  letter-spacing: var(--typography-body-large-letter-spacing);
   margin-bottom: var(--space-8);
-  white-space: nowrap;
 }
 
 .ctaGroup {
@@ -50,7 +54,9 @@
 
 @media (min-width: 640px) {
   .title {
-    font-size: var(--font-size-3xl);
+    font-size: var(--typography-display-small-font-size);
+    line-height: var(--typography-display-small-line-height);
+    letter-spacing: var(--typography-display-small-letter-spacing);
   }
 
   .ctaGroup {

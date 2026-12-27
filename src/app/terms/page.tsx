@@ -31,10 +31,20 @@ export default function TermsOfServicePage() {
         >
           [Placeholder: owner to supply]
         </p>
-        <h1 style={{ fontSize: "var(--font-size-2xl)", marginBottom: "var(--space-4)" }}>
+        <h1
+          style={{
+            fontSize: "var(--typography-headline-large-font-size)",
+            marginBottom: "var(--space-4)",
+          }}
+        >
           Terms of Service
         </h1>
-        <p style={{ fontSize: "var(--font-size-lg)", marginBottom: "var(--space-6)" }}>
+        <p
+          style={{
+            fontSize: "var(--typography-title-large-font-size)",
+            marginBottom: "var(--space-6)",
+          }}
+        >
           Terms governing the use of Sabi for undergraduate study and academic integrity will be
           supplied by the owner.
         </p>

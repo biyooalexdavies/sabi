@@ -83,7 +83,7 @@ function SidebarContent(props: {
                     type="button"
                     aria-current={isSelected ? "true" : undefined}
                     className={`${styles.navItem} ${isSelected ? styles.navItemActive : ""}`}
-                    style={{ fontSize: "var(--font-size-xs)" }}
+                    style={{ fontSize: "var(--typography-body-small-font-size)" }}
                     onClick={() => props.onSelectThread(chat.id, chat.mode)}
                   >
                     {chat.title}

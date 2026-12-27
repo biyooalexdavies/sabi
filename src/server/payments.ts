@@ -8,6 +8,11 @@ import {
   type PaymentLogStore,
 } from "@/server/payment-logs";
 import {
+  applyZeroChargePlanSwitch,
+  calculateSubscriptionProration,
+  type ProrationAction,
+} from "@/server/payment-proration";
+import {
   getDefaultPaymentStore,
   getFlutterwaveConfig,
   getSabiPlusPlans,
@@ -40,6 +45,9 @@ export type CheckoutInitResult =
       currency: string;
       planCode: PlanCode;
       idempotentReplay?: boolean;
+      proratedSwitch?: boolean;
+      creditMinor?: number;
+      prorationAction?: ProrationAction;
     }
   | { ok: false; error: string; conflict?: boolean };
 
@@ -329,19 +337,52 @@ export async function startFlutterwaveCheckout(
   const config = getFlutterwaveConfig(options?.env);
   if (!config.secretKey)
     return { ok: false, error: "Payments are temporarily unavailable. Please try again shortly." };
-  const plan = getSabiPlusPlans(options?.env)[parsed.data.planCode];
+  const plans = getSabiPlusPlans(options?.env);
+  const plan = plans[parsed.data.planCode];
+  const logStore = options?.logStore ?? getDefaultPaymentLogStore();
+  const activePayment = userId ? await store.findLatestPaidPaymentForUser(userId) : null;
+  const quote = calculateSubscriptionProration({
+    activePayment,
+    targetPlanCode: plan.code,
+    plans,
+  });
+  if (userId && activePayment && quote.chargeMinor === 0) {
+    await applyZeroChargePlanSwitch({
+      userId,
+      activePayment,
+      quote,
+      source: "checkout_api",
+      store,
+      logStore,
+    });
+    return {
+      ok: true,
+      txRef: activePayment.txRef,
+      paymentUrl: `${config.appUrl}/pay?tx_ref=${encodeURIComponent(activePayment.txRef)}&prorated=1`,
+      amountMinor: 0,
+      currency: quote.currency,
+      planCode: plan.code,
+      proratedSwitch: true,
+      creditMinor: quote.creditMinor,
+      prorationAction: quote.action,
+    };
+  }
+  const effectivePlan = { ...plan, amountMinor: quote.chargeMinor };
   const rawKey = options?.idempotencyKey?.trim() || parsed.data.idempotencyKey || null;
-  return createCheckoutRecordAndLink({
+  const result = await createCheckoutRecordAndLink({
     userId,
     idempotencyKey: rawKey,
     email,
     name: parsed.data.name,
-    plan,
+    plan: effectivePlan,
     config,
     store,
-    logStore: options?.logStore ?? getDefaultPaymentLogStore(),
+    logStore,
     fetchFn: options?.fetchFn ?? fetch,
   });
+  return result.ok
+    ? { ...result, creditMinor: quote.creditMinor, prorationAction: quote.action }
+    : result;
 }
 
 interface FlwVerifyData {
@@ -465,13 +506,31 @@ async function applyVerifiedPayment(params: {
     },
     logStore,
   );
+  const isProratedSwitch = payment.amountMinor < plan.amountMinor;
   const activation = await store.activateUserPlus({
     txRef: payment.txRef,
     userId: payment.userId,
     customerEmail: payment.customerEmail,
     durationDays: plan.durationDays,
     paidAt,
+    resetCycleFromPaidAt: isProratedSwitch,
   });
+  if (activation.activated && isProratedSwitch) {
+    await recordPaymentLog(
+      {
+        paymentId: payment.id,
+        txRef: payment.txRef,
+        flwTransactionId,
+        event: payment.planCode === "monthly" ? "subscription.upgraded" : "subscription.downgraded",
+        source,
+        status: "successful",
+        amountMinor: payment.amountMinor,
+        currency: payment.currency,
+        message: `Prorated switch to ${payment.planCode} activated for ${plan.durationDays} days.`,
+      },
+      logStore,
+    );
+  }
   if (activation.activated) {
     await recordPaymentLog(
       {

@@ -6,6 +6,7 @@ import {
   type PaymentLogSource,
   type PaymentLogStore,
 } from "@/server/payment-logs";
+import { calculateCancelProration } from "@/server/payment-proration";
 import {
   F12_GRACE_PERIOD_DAYS,
   getDefaultPaymentStore,
@@ -232,14 +233,87 @@ export async function processPaymentRefund(
  */
 export async function cancelSabiPlusSubscription(
   userId: string,
-  options?: { now?: Date; store?: PaymentStore; logStore?: PaymentLogStore },
-): Promise<{ ok: true; autoRenew: false; endsAt: Date } | { ok: false; error: string }> {
+  options?: {
+    now?: Date;
+    refundUnused?: boolean;
+    callProvider?: boolean;
+    env?: Record<string, string | undefined>;
+    store?: PaymentStore;
+    logStore?: PaymentLogStore;
+    fetchFn?: FetchLike;
+  },
+): Promise<
+  | {
+      ok: true;
+      autoRenew: false;
+      endsAt: Date;
+      unusedCreditMinor: number;
+      remainingDays: number;
+      currency: string;
+      refundedMinor?: number;
+    }
+  | { ok: false; error: string }
+> {
   const store = options?.store ?? getDefaultPaymentStore();
   const logStore = options?.logStore ?? getDefaultPaymentLogStore();
   const now = options?.now ?? new Date();
   const latest = await store.findLatestPaidPaymentForUser(userId);
   if (!latest || !latest.expiresAt || latest.expiresAt <= now) {
     return { ok: false, error: "No active Sabi Plus subscription found to cancel." };
+  }
+
+  const plans = getSabiPlusPlans(options?.env);
+  const cancelQuote = calculateCancelProration({ activePayment: latest, plans, now });
+  const maxRefundable = Math.max(0, latest.amountMinor - latest.refundedMinor);
+  const proratedRefundMinor = Math.min(cancelQuote.unusedCreditMinor, maxRefundable);
+
+  if (options?.refundUnused && proratedRefundMinor > 0) {
+    const refundRes = await processPaymentRefund(
+      {
+        txRef: latest.txRef,
+        amountMinor: proratedRefundMinor,
+        callProvider: Boolean(options.callProvider),
+      },
+      {
+        userId,
+        source: "verify_api",
+        now,
+        env: options.env,
+        store,
+        logStore,
+        fetchFn: options.fetchFn,
+      },
+    );
+    if (!refundRes.ok) return { ok: false, error: refundRes.error };
+    await store.updatePayment(latest.txRef, {
+      autoRenew: false,
+      cancelledAt: latest.cancelledAt ?? now,
+      expiresAt: now,
+      graceEndsAt: null,
+    });
+    await recordPaymentLog(
+      {
+        paymentId: latest.id,
+        txRef: latest.txRef,
+        flwTransactionId: latest.flwTransactionId,
+        event: "subscription.prorated_cancel",
+        source: "verify_api",
+        status: refundRes.status,
+        amountMinor: proratedRefundMinor,
+        currency: latest.currency,
+        message: `Cancelled with prorated refund for ${cancelQuote.remainingDays} unused days.`,
+      },
+      logStore,
+    );
+    return {
+      ok: true,
+      autoRenew: false,
+      endsAt: now,
+      unusedCreditMinor: proratedRefundMinor,
+      remainingDays: cancelQuote.remainingDays,
+      currency: latest.currency,
+      refundedMinor: proratedRefundMinor,
+    };
   }
 
   await store.updatePayment(latest.txRef, {
@@ -255,11 +329,20 @@ export async function cancelSabiPlusSubscription(
       event: "subscription.cancelled",
       source: "verify_api",
       status: latest.status,
-      message: "Student cancelled Sabi Plus auto-renewal.",
+      amountMinor: cancelQuote.unusedCreditMinor,
+      currency: latest.currency,
+      message: `Student cancelled auto-renewal (${cancelQuote.remainingDays} unused days remaining).`,
     },
     logStore,
   );
-  return { ok: true, autoRenew: false, endsAt: latest.expiresAt };
+  return {
+    ok: true,
+    autoRenew: false,
+    endsAt: latest.expiresAt,
+    unusedCreditMinor: cancelQuote.unusedCreditMinor,
+    remainingDays: cancelQuote.remainingDays,
+    currency: latest.currency,
+  };
 }
 
 /**

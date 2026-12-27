@@ -99,10 +99,14 @@ export function SectionPanelView(props: {
   return (
     <main className={styles.chatContent}>
       <section className={styles.panelCard} aria-label={panel.heading}>
-        <h2 style={{ fontSize: "var(--font-size-xl)" }}>{panel.heading}</h2>
-        <p style={{ fontSize: "var(--font-size-sm)" }}>{panel.summary}</p>
+        <h2 style={{ fontSize: "var(--typography-headline-small-font-size)" }}>{panel.heading}</h2>
+        <p style={{ fontSize: "var(--typography-body-medium-font-size)" }}>{panel.summary}</p>
         {props.view === "energy" && props.plusStatus?.active && props.plusStatus.plusExpiresAt && (
-          <p role="status" className={styles.banner} style={{ fontSize: "var(--font-size-sm)" }}>
+          <p
+            role="status"
+            className={styles.banner}
+            style={{ fontSize: "var(--typography-body-medium-font-size)" }}
+          >
             {props.plusStatus.inGracePeriod
               ? `Grace period active until ${props.plusStatus.graceEndsAt?.slice(0, 10) ?? "3 days"}. Please update your payment method.`
               : props.plusStatus.autoRenew
@@ -111,11 +115,20 @@ export function SectionPanelView(props: {
           </p>
         )}
         {cancelMessage && (
-          <p role="status" className={styles.banner} style={{ fontSize: "var(--font-size-sm)" }}>
+          <p
+            role="status"
+            className={styles.banner}
+            style={{ fontSize: "var(--typography-body-medium-font-size)" }}
+          >
             {cancelMessage}
           </p>
         )}
-        <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-sm)" }}>
+        <ul
+          style={{
+            marginLeft: "var(--space-4)",
+            fontSize: "var(--typography-body-medium-font-size)",
+          }}
+        >
           {panel.details.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -153,7 +166,7 @@ export function SectionPanelView(props: {
           </button>
         </div>
         {props.view === "settings" && (
-          <p style={{ fontSize: "var(--font-size-xs)" }}>
+          <p style={{ fontSize: "var(--typography-body-small-font-size)" }}>
             <Link href="/privacy" style={{ textDecoration: "underline" }}>
               Privacy Policy
             </Link>{" "}
@@ -178,6 +191,7 @@ export interface VerifiedSourceView {
 export interface ChatExchangeState {
   threadId?: string | null;
   question: string;
+  images?: Array<{ url: string; alt: string }>;
   answer: string;
   routeProvider: AiProviderId | null;
   routeComplexity: QuestionComplexity | null;
@@ -360,9 +374,33 @@ export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: 
   });
   return (
     <section className={styles.panelCard} aria-label="Sabi answer">
-      <p style={{ fontSize: "var(--font-size-xs)", fontWeight: 600 }}>
+      <p style={{ fontSize: "var(--typography-body-small-font-size)", fontWeight: 600 }}>
         Question: {exchange.question}
       </p>
+      {exchange.images && exchange.images.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+            gap: "var(--space-2)",
+          }}
+        >
+          {exchange.images.map((img, idx) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`${img.url}-${idx}`}
+              src={img.url}
+              alt={img.alt}
+              style={{
+                width: "100%",
+                maxHeight: "220px",
+                objectFit: "contain",
+                border: "var(--border-width-thin) solid var(--color-border)",
+              }}
+            />
+          ))}
+        </div>
+      )}
       {exchange.routeProvider && exchange.routeComplexity && exchange.routeModel ? (
         <div
           style={{
@@ -409,7 +447,12 @@ export function ChatResponseCard(props: { exchange: ChatExchangeState; onRetry: 
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
                 <span className={styles.statusChip}>{exchange.confidenceLabel}</span>
                 {exchange.sources.length > 0 && (
-                  <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-xs)" }}>
+                  <ul
+                    style={{
+                      marginLeft: "var(--space-4)",
+                      fontSize: "var(--typography-body-small-font-size)",
+                    }}
+                  >
                     {exchange.sources.map((src) => (
                       <li key={src.url}>
                         <strong>{src.label}:</strong>{" "}

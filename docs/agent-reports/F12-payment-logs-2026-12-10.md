@@ -40,3 +40,4 @@
 
 ## Next Piece Proposed
 - Run `pnpm prisma migrate deploy` to create the `payment_logs` table in PostgreSQL, and restart `pnpm dev` before testing checkout again.
+

@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "prisma:migrate:create": "prisma migrate dev --create-only"
+    "prisma:migrate:create": "prisma migrate dev --create-only",
+    "tokens:build": "node src/config/build-tokens.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

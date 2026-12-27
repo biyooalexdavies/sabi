@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { verifyActiveSession } from "@/server/auth";
 import { getDefaultChatStore } from "@/server/chat-store";
+import { checkAuthRateLimit, extractClientIp } from "@/server/rate-limit";
 
 const SESSION_COOKIE_NAME = "sabi_session";
+const threadIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9_-]{1,64}$/);
 
 function extractSessionCookie(request: Request): string | null {
   const header = request.headers.get("cookie") ?? "";
@@ -24,6 +30,15 @@ async function resolveUserId(request: Request): Promise<string | null> {
   return token ? verifyActiveSession(token, { trackActivity: false }) : null;
 }
 
+async function enforceChatRateLimit(request: Request): Promise<NextResponse | null> {
+  const limit = await checkAuthRateLimit("chat", extractClientIp(request.headers));
+  if (limit.allowed) return null;
+  return NextResponse.json(
+    { ok: false, error: limit.error },
+    { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+  );
+}
+
 /**
  * GET /api/chats/[threadId]: loads all persisted messages for an owned chat thread.
  */
@@ -31,6 +46,9 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ threadId: string }> },
 ): Promise<NextResponse> {
+  const blocked = await enforceChatRateLimit(request);
+  if (blocked) return blocked;
+
   const userId = await resolveUserId(request);
   if (!userId) {
     return NextResponse.json(
@@ -39,8 +57,12 @@ export async function GET(
     );
   }
 
-  const { threadId } = await context.params;
-  const detail = await getDefaultChatStore().getThread(threadId, userId);
+  const parsedId = threadIdSchema.safeParse((await context.params).threadId);
+  if (!parsedId.success) {
+    return NextResponse.json({ ok: false, error: "Invalid chat thread ID." }, { status: 400 });
+  }
+
+  const detail = await getDefaultChatStore().getThread(parsedId.data, userId);
   if (!detail) {
     return NextResponse.json({ ok: false, error: "Chat thread not found." }, { status: 404 });
   }
@@ -57,6 +79,9 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ threadId: string }> },
 ): Promise<NextResponse> {
+  const blocked = await enforceChatRateLimit(request);
+  if (blocked) return blocked;
+
   const userId = await resolveUserId(request);
   if (!userId) {
     return NextResponse.json(
@@ -65,10 +90,14 @@ export async function DELETE(
     );
   }
 
-  const { threadId } = await context.params;
-  const deleted = await getDefaultChatStore().softDeleteThread(threadId, userId);
+  const parsedId = threadIdSchema.safeParse((await context.params).threadId);
+  if (!parsedId.success) {
+    return NextResponse.json({ ok: false, error: "Invalid chat thread ID." }, { status: 400 });
+  }
+
+  const deleted = await getDefaultChatStore().softDeleteThread(parsedId.data, userId);
   if (!deleted) {
     return NextResponse.json({ ok: false, error: "Chat thread not found." }, { status: 404 });
   }
-  return NextResponse.json({ ok: true, deletedId: threadId }, { status: 200 });
+  return NextResponse.json({ ok: true, deletedId: parsedId.data }, { status: 200 });
 }

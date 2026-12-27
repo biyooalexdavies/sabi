@@ -23,6 +23,8 @@ import {
   type VerifiedSourceView,
 } from "./chat-answer-panel";
 import { HistoryPanelView } from "./chat-history-panel";
+import { OcrUploadPanel, type UploadedImageItem } from "./ocr-upload-panel";
+import { useVoiceRecorder } from "./use-voice-recorder";
 import styles from "./dashboard.module.css";
 
 interface ApiThreadMessage {
@@ -110,16 +112,45 @@ function ProviderSelectorGroup(props: {
   );
 }
 
+function MicrophoneIcon(props: { recording: boolean }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {props.recording ? (
+        <rect x="6" y="6" width="12" height="12" fill="currentColor" />
+      ) : (
+        <>
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="22" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function ChatComposerBar(props: {
   question: string;
   studyMode: "ask" | "research";
   provider: AiProvider;
   shellNotice: string | null;
   isBusy: boolean;
+  voiceRecording: boolean;
+  voiceTranscribing: boolean;
   onQuestionChange: (val: string) => void;
   onSelectMode: (mode: "ask" | "research") => void;
   onSelectProvider: (provider: AiProvider) => void;
   onPhotoTrigger: () => void;
+  onToggleVoice: () => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
 }) {
   const lengthCheck = validateQuestionLength(props.question);
@@ -180,23 +211,41 @@ function ChatComposerBar(props: {
           aria-label="Course question form"
           onSubmit={props.onSubmit}
         >
-          <input
-            type="text"
-            className={styles.chatInput}
-            placeholder={
-              props.studyMode === "research"
-                ? "Enter a project or assignment topic to research..."
-                : "Ask a question about your course..."
-            }
-            aria-label="Chat question input"
-            value={props.question}
-            onChange={(e) => props.onQuestionChange(e.target.value)}
-          />
+          <div className={styles.inputFieldWrap}>
+            <input
+              type="text"
+              className={styles.chatInput}
+              placeholder={
+                props.studyMode === "research"
+                  ? "Enter a project or assignment topic to research..."
+                  : "Ask a question about your course..."
+              }
+              aria-label="Chat question input"
+              value={props.question}
+              onChange={(e) => props.onQuestionChange(e.target.value)}
+            />
+            <button
+              type="button"
+              className={`${styles.micInsideBtn} ${props.voiceRecording ? styles.micInsideBtnActive : ""}`}
+              aria-label={
+                props.voiceRecording
+                  ? "Stop voice recording"
+                  : props.voiceTranscribing
+                    ? "Transcribing voice prompt"
+                    : "Record voice prompt"
+              }
+              aria-pressed={props.voiceRecording}
+              disabled={props.isBusy || props.voiceTranscribing}
+              onClick={props.onToggleVoice}
+            >
+              <MicrophoneIcon recording={props.voiceRecording} />
+            </button>
+          </div>
           <button
             type="submit"
             className="button-primary"
             aria-label="Send message"
-            disabled={!canSubmit}
+            disabled={!canSubmit || props.voiceRecording || props.voiceTranscribing}
           >
             {props.isBusy ? "..." : "Send"}
           </button>
@@ -209,12 +258,12 @@ function ChatComposerBar(props: {
 function EmptyStudyWelcome(props: { isResearch: boolean; onPickPrompt: (prompt: string) => void }) {
   return (
     <div className={styles.emptyStateMessage}>
-      <h2 style={{ fontSize: "var(--font-size-xl)" }}>
+      <h2 style={{ fontSize: "var(--typography-headline-small-font-size)" }}>
         {props.isResearch
           ? "Research mode: Narrow your project topic"
           : "How can Sabi help you study today?"}
       </h2>
-      <p style={{ fontSize: "var(--font-size-sm)" }}>
+      <p style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
         {props.isResearch
           ? "Receive checked APA 7th edition sources and a structured outline after up to 3 narrowing questions."
           : "Ask a course question backed by checked academic sources and APA 7th edition citations."}
@@ -240,9 +289,21 @@ export default function DashboardWorkspace() {
   const [question, setQuestion] = useState("");
   const [provider, setProvider] = useState<AiProvider>("auto");
   const [shellNotice, setShellNotice] = useState<string | null>(null);
+  const [showOcrPanel, setShowOcrPanel] = useState(false);
+  const [attachedImages, setAttachedImages] = useState<UploadedImageItem[]>([]);
   const [exchanges, setExchanges] = useState<ChatExchangeState[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const selfUpdatedThreadRef = useRef<string | null>(null);
+
+  const voice = useVoiceRecorder({
+    onTranscript: (text) => {
+      setQuestion((prev) =>
+        (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, MAX_QUESTION_CHARS),
+      );
+    },
+    onError: (msg) => setShellNotice(msg),
+    onStatus: (msg) => setShellNotice(msg),
+  });
 
   useEffect(() => {
     setQuestion("");
@@ -325,6 +386,7 @@ export default function DashboardWorkspace() {
     const freshExchange: ChatExchangeState = {
       threadId: shell.activeThreadId,
       question: prompt,
+      images: attachedImages.map((img) => ({ url: img.url, alt: img.fileName })),
       answer: "",
       routeProvider: initialRoute?.provider ?? null,
       routeComplexity: initialRoute?.complexity ?? null,
@@ -340,6 +402,7 @@ export default function DashboardWorkspace() {
     };
 
     const targetIndex = replaceIndex ?? exchanges.length;
+    setAttachedImages([]);
     setExchanges((prev) =>
       replaceIndex !== undefined
         ? prev.map((item, idx) => (idx === replaceIndex ? freshExchange : item))
@@ -400,12 +463,87 @@ export default function DashboardWorkspace() {
         )}
       </main>
 
+      {showOcrPanel && (
+        <OcrUploadPanel
+          onUseExtractedItems={(items) => {
+            const combinedText = items
+              .map((item) => item.extractedText.trim())
+              .filter(Boolean)
+              .join("\n\n");
+            if (combinedText) {
+              setQuestion((prev) =>
+                (prev.trim() ? `${prev.trim()}\n\n${combinedText}` : combinedText).slice(0, 2000),
+              );
+            }
+            if (items.length > 0) {
+              setAttachedImages((prev) => {
+                const seen = new Set(prev.map((p) => p.id));
+                return [...prev, ...items.filter((item) => !seen.has(item.id))];
+              });
+            }
+            setShowOcrPanel(false);
+          }}
+          onClose={() => setShowOcrPanel(false)}
+        />
+      )}
+
+      {attachedImages.length > 0 && (
+        <div
+          aria-label="Attached images before sending"
+          style={{
+            border: "var(--border-width-thin) solid var(--color-border)",
+            padding: "var(--space-2) var(--space-3)",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "var(--space-2)",
+            alignItems: "center",
+          }}
+        >
+          <span style={{ fontSize: "var(--typography-body-small-font-size)", fontWeight: 600 }}>
+            Ready to send ({attachedImages.length}):
+          </span>
+          {attachedImages.map((img) => (
+            <div
+              key={img.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "var(--space-1)",
+                border: "var(--border-width-thin) solid var(--color-border)",
+                padding: "2px 6px",
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={img.url}
+                alt={img.fileName}
+                style={{ width: "28px", height: "28px", objectFit: "cover" }}
+              />
+              <span style={{ fontSize: "var(--typography-body-small-font-size)" }}>
+                {img.fileName}
+              </span>
+              <button
+                type="button"
+                className={styles.modeBtn}
+                onClick={() =>
+                  setAttachedImages((prev) => prev.filter((entry) => entry.id !== img.id))
+                }
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <ChatComposerBar
         question={question}
         studyMode={shell.studyMode}
         provider={provider}
         shellNotice={shellNotice}
         isBusy={isBusy}
+        voiceRecording={voice.recording}
+        voiceTranscribing={voice.transcribing}
         onQuestionChange={(val) => {
           setQuestion(val);
           setShellNotice(null);
@@ -419,9 +557,11 @@ export default function DashboardWorkspace() {
           setProvider(nextProvider);
           setShellNotice(null);
         }}
-        onPhotoTrigger={() =>
-          setShellNotice("Photo question upload and malware scanning will connect in F15.")
-        }
+        onPhotoTrigger={() => {
+          setShowOcrPanel((prev) => !prev);
+          setShellNotice(null);
+        }}
+        onToggleVoice={voice.toggleRecording}
         onSubmit={(e) => {
           e.preventDefault();
           const trimmed = question.trim();

@@ -22,12 +22,12 @@ const ROW_FOOTER_STYLE: CSSProperties = {
   justifyContent: "space-between",
   alignItems: "center",
   marginTop: "var(--space-2)",
-  fontSize: "var(--font-size-sm)",
+  fontSize: "var(--typography-body-medium-font-size)",
 };
 const CENTER_FOOTER_STYLE: CSSProperties = {
   textAlign: "center",
   marginTop: "var(--space-2)",
-  fontSize: "var(--font-size-sm)",
+  fontSize: "var(--typography-body-medium-font-size)",
 };
 const SHELL_STYLE: CSSProperties = {
   minHeight: "100vh",
@@ -44,7 +44,7 @@ const CARD_STYLE: CSSProperties = {
   padding: "var(--space-6)",
 };
 const HEADING_STYLE: CSSProperties = {
-  fontSize: "var(--font-size-xl)",
+  fontSize: "var(--typography-headline-small-font-size)",
   marginBottom: "var(--space-4)",
   textAlign: "center",
 };
@@ -52,7 +52,7 @@ const BANNER_STYLE: CSSProperties = {
   border: "var(--border-width-thin) solid var(--color-border)",
   padding: "var(--space-2) var(--space-3)",
   marginBottom: "var(--space-4)",
-  fontSize: "var(--font-size-sm)",
+  fontSize: "var(--typography-body-medium-font-size)",
 };
 
 function TextBtn(props: { label: string; onClick: () => void }) {
@@ -96,12 +96,14 @@ function InlineFieldValidation({ isEmail, value }: { isEmail: boolean; value: st
   if (isEmail) {
     if (isValidEmailFormat(value)) return null;
     return (
-      <p style={{ fontSize: "var(--font-size-sm)", margin: 0 }}>Enter a valid email address</p>
+      <p style={{ fontSize: "var(--typography-body-medium-font-size)", margin: 0 }}>
+        Enter a valid email address
+      </p>
     );
   }
   if (isValidPasswordFormat(value)) return null;
   return (
-    <div style={{ fontSize: "var(--font-size-sm)" }}>
+    <div style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
       <p style={{ margin: 0 }}>Your password must contain:</p>
       <ul style={{ margin: "var(--space-1) 0 0 var(--space-4)", padding: 0 }}>
         <li>At least one uppercase letter</li>
@@ -212,7 +214,7 @@ function ForgotPasswordForm({ flow }: { flow: AuthFlowState }) {
         void flow.submitForgotPassword();
       }}
     >
-      <p id="forgot-email-hint" style={{ fontSize: "var(--font-size-sm)" }}>
+      <p id="forgot-email-hint" style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
         Enter your email address to receive password reset instructions.
       </p>
       <AuthField
@@ -268,7 +270,17 @@ export default function AuthPage() {
     <div style={SHELL_STYLE}>
       <title>{FORM_META[activeForm].title}</title>
       <header style={{ marginBottom: "var(--space-6)" }}>
-        <Link href="/" aria-label="Sabi Home">
+        <Link
+          href="/"
+          aria-label="Sabi Home"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: "var(--min-tap-target)",
+            minWidth: "var(--min-tap-target)",
+          }}
+        >
           <SabiLogo size="lg" />
         </Link>
       </header>

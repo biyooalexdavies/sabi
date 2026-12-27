@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyActiveSession } from "@/server/auth";
 import { getDefaultChatStore } from "@/server/chat-store";
+import { checkAuthRateLimit, extractClientIp } from "@/server/rate-limit";
 
 const SESSION_COOKIE_NAME = "sabi_session";
 
@@ -23,6 +24,14 @@ function extractSessionCookie(request: Request): string | null {
  * GET /api/chats: returns the logged-in student's active chats from the last 90 days.
  */
 export async function GET(request: Request): Promise<NextResponse> {
+  const limit = await checkAuthRateLimit("chat", extractClientIp(request.headers));
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { ok: false, error: limit.error },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
   const token = extractSessionCookie(request);
   const userId = token ? await verifyActiveSession(token, { trackActivity: false }) : null;
   if (!userId) {

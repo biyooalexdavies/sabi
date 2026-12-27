@@ -17,12 +17,17 @@
 }
 
 .brand {
-  font-size: var(--font-size-base);
-  font-weight: 700;
+  font-size: var(--typography-title-medium-font-size);
+  font-weight: var(--typography-title-medium-font-weight);
+  line-height: var(--typography-title-medium-line-height);
+  letter-spacing: var(--typography-title-medium-letter-spacing);
   text-decoration: none;
   min-height: var(--min-tap-target);
+  min-width: var(--min-tap-target);
+  padding: 0 var(--space-2);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
 }
 
 .links {
@@ -37,8 +42,10 @@
   display: inline-flex;
   align-items: center;
   padding: 0 var(--space-2);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
+  font-size: var(--typography-body-medium-font-size);
+  font-weight: var(--typography-body-medium-font-weight);
+  line-height: var(--typography-body-medium-line-height);
+  letter-spacing: var(--typography-body-medium-letter-spacing);
   text-decoration: none;
   text-underline-offset: 4px;
   transition: opacity 200ms ease;

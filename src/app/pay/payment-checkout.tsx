@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatMinorCurrency } from "@/server/currency";
+import type { ProrationQuote } from "@/server/payment-proration";
 import type { PlanCode, SabiPlusPlan } from "@/server/payment-store";
 
 interface PaymentCheckoutProps {
@@ -14,6 +15,7 @@ interface PaymentCheckoutProps {
   autoRenew: boolean;
   plusExpiresAt: string | null;
   graceEndsAt: string | null;
+  prorationQuotes?: Record<PlanCode, ProrationQuote> | null;
   initialTxRef: string | null;
   initialTransactionId: string | null;
   initialCallbackStatus: string | null;
@@ -64,11 +66,15 @@ function PlanCardsGroup(props: {
               gap: "var(--space-1)",
             }}
           >
-            <strong style={{ fontSize: "var(--font-size-base)" }}>{plan.name}</strong>
-            <span style={{ fontSize: "var(--font-size-xl)", fontWeight: 700 }}>
+            <strong style={{ fontSize: "var(--typography-body-large-font-size)" }}>
+              {plan.name}
+            </strong>
+            <span
+              style={{ fontSize: "var(--typography-headline-small-font-size)", fontWeight: 700 }}
+            >
               {formatMinorCurrency(plan.amountMinor, plan.currency)}
             </span>
-            <span style={{ fontSize: "var(--font-size-xs)" }}>
+            <span style={{ fontSize: "var(--typography-body-small-font-size)" }}>
               {plan.billingLabel} · Up to 150 questions/day
             </span>
           </button>
@@ -155,6 +161,8 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
   }, [selectedPlan, email, name]);
 
   const activePlan = props.plans.find((p) => p.code === selectedPlan) ?? props.plans[0];
+  const activeQuote = props.prorationQuotes?.[selectedPlan] ?? null;
+  const dueMinor = activeQuote ? activeQuote.chargeMinor : (activePlan?.amountMinor ?? 0);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -197,8 +205,10 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
       <header style={{ display: "flex", flexDirection: "column", gap: "var(--space-2)" }}>
-        <h1 style={{ fontSize: "var(--font-size-2xl)" }}>Subscribe to Sabi Plus</h1>
-        <p style={{ fontSize: "var(--font-size-base)" }}>
+        <h1 style={{ fontSize: "var(--typography-headline-large-font-size)" }}>
+          Subscribe to Sabi Plus
+        </h1>
+        <p style={{ fontSize: "var(--typography-body-large-font-size)" }}>
           {props.authenticated
             ? `Signed in as ${props.accountEmail ?? "your Sabi account"}.`
             : "Guest checkout supported: pay now with your email address, or log in to link your account."}
@@ -209,7 +219,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
             style={{
               border: "var(--border-width-thin) solid var(--color-border)",
               padding: "var(--space-2) var(--space-3)",
-              fontSize: "var(--font-size-sm)",
+              fontSize: "var(--typography-body-medium-font-size)",
             }}
           >
             Payment update required: your 3-day grace period ends on{" "}
@@ -223,7 +233,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
             style={{
               border: "var(--border-width-thin) solid var(--color-border)",
               padding: "var(--space-2) var(--space-3)",
-              fontSize: "var(--font-size-sm)",
+              fontSize: "var(--typography-body-medium-font-size)",
               display: "flex",
               flexWrap: "wrap",
               alignItems: "center",
@@ -273,7 +283,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           </div>
         )}
         {cancelNotice && (
-          <p role="status" style={{ fontSize: "var(--font-size-sm)" }}>
+          <p role="status" style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
             {cancelNotice}
           </p>
         )}
@@ -299,7 +309,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           </strong>
           {verifyState.message && <p>{verifyState.message}</p>}
           {verifyState.txRef && (
-            <p style={{ fontSize: "var(--font-size-xs)" }}>
+            <p style={{ fontSize: "var(--typography-body-small-font-size)" }}>
               Reference: {verifyState.txRef}
               {verifyState.amountMinor !== null
                 ? ` · Amount: ${formatMinorCurrency(verifyState.amountMinor, verifyState.currency ?? "NGN")}`
@@ -325,8 +335,48 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           onSelect={setSelectedPlan}
         />
 
+        {activeQuote &&
+          (activeQuote.action === "upgrade" || activeQuote.action === "downgrade") && (
+            <p
+              role="status"
+              style={{
+                border: "var(--border-width-thin) solid var(--color-border)",
+                padding: "var(--space-2) var(--space-3)",
+                fontSize: "var(--typography-body-medium-font-size)",
+              }}
+            >
+              Prorated {activeQuote.action}:{" "}
+              {formatMinorCurrency(activeQuote.creditMinor, activeQuote.currency)} unused credit
+              applied from your {activeQuote.currentPlanCode} plan ({activeQuote.remainingDays} days
+              left).{" "}
+              {dueMinor === 0
+                ? `Due today: ${formatMinorCurrency(0, activeQuote.currency)} (${activeQuote.grantedDays} days on ${activeQuote.targetPlanCode}).`
+                : `Due today: ${formatMinorCurrency(dueMinor, activeQuote.currency)}.`}
+            </p>
+          )}
+
+        {activeQuote &&
+          (activeQuote.action === "upgrade" || activeQuote.action === "downgrade") && (
+            <p
+              role="status"
+              style={{
+                border: "var(--border-width-thin) solid var(--color-border)",
+                padding: "var(--space-2) var(--space-3)",
+                fontSize: "var(--typography-body-medium-font-size)",
+              }}
+            >
+              Prorated {activeQuote.action}:{" "}
+              {formatMinorCurrency(activeQuote.creditMinor, activeQuote.currency)} unused credit
+              applied from your {activeQuote.currentPlanCode} plan ({activeQuote.remainingDays} days
+              left).{" "}
+              {dueMinor === 0
+                ? `Due today: ${formatMinorCurrency(0, activeQuote.currency)} (${activeQuote.grantedDays} days on ${activeQuote.targetPlanCode}).`
+                : `Due today: ${formatMinorCurrency(dueMinor, activeQuote.currency)}.`}
+            </p>
+          )}
+
         <label style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-          <span style={{ fontSize: "var(--font-size-sm)", fontWeight: 600 }}>
+          <span style={{ fontSize: "var(--typography-body-medium-font-size)", fontWeight: 600 }}>
             Email address for receipt
           </span>
           <input
@@ -340,7 +390,7 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
         </label>
 
         <label style={{ display: "flex", flexDirection: "column", gap: "var(--space-1)" }}>
-          <span style={{ fontSize: "var(--font-size-sm)", fontWeight: 600 }}>
+          <span style={{ fontSize: "var(--typography-body-medium-font-size)", fontWeight: 600 }}>
             Full name (optional)
           </span>
           <input
@@ -358,14 +408,14 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
             style={{
               border: "var(--border-width-thin) solid var(--color-border)",
               padding: "var(--space-2) var(--space-3)",
-              fontSize: "var(--font-size-sm)",
+              fontSize: "var(--typography-body-medium-font-size)",
             }}
           >
             {formError}
           </p>
         )}
 
-        <p style={{ fontSize: "var(--font-size-xs)" }}>
+        <p style={{ fontSize: "var(--typography-body-small-font-size)" }}>
           Pay securely via Flutterwave using card, bank transfer, or USSD. Sabi stores zero card
           numbers.
         </p>
@@ -374,7 +424,9 @@ export default function PaymentCheckoutClient(props: PaymentCheckoutProps) {
           <button type="submit" className="button-primary" disabled={submitting}>
             {submitting
               ? "Starting checkout..."
-              : `Pay ${activePlan ? formatMinorCurrency(activePlan.amountMinor, activePlan.currency) : ""} with Flutterwave`}
+              : dueMinor === 0 && activeQuote && activeQuote.action !== "subscribe"
+                ? `Switch to ${activePlan?.name ?? "plan"} (${formatMinorCurrency(0, activeQuote.currency)})`
+                : `Pay ${activePlan ? formatMinorCurrency(dueMinor, activePlan.currency) : ""} with Flutterwave`}
           </button>
           {props.authenticated ? (
             <Link href="/dashboard" className="button-secondary">

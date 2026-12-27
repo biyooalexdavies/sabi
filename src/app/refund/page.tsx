@@ -31,10 +31,20 @@ export default function RefundPolicyPage() {
         >
           [Placeholder: owner to supply]
         </p>
-        <h1 style={{ fontSize: "var(--font-size-2xl)", marginBottom: "var(--space-4)" }}>
+        <h1
+          style={{
+            fontSize: "var(--typography-headline-large-font-size)",
+            marginBottom: "var(--space-4)",
+          }}
+        >
           Refund Policy
         </h1>
-        <p style={{ fontSize: "var(--font-size-lg)", marginBottom: "var(--space-6)" }}>
+        <p
+          style={{
+            fontSize: "var(--typography-title-large-font-size)",
+            marginBottom: "var(--space-6)",
+          }}
+        >
           Refund terms and billing policies will be supplied by the owner once pricing is decided
           (PRD OQ1).
         </p>

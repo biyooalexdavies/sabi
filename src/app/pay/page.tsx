@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import MarketingFooter from "@/components/marketing-footer";
 import MarketingHeader from "@/components/marketing-header";
 import { verifyActiveSession } from "@/server/auth";
+import { getProrationQuotesForUser } from "@/server/payment-proration";
 import { getDefaultPaymentStore, getSabiPlusPlans } from "@/server/payment-store";
 import PaymentCheckoutClient from "./payment-checkout";
 
@@ -45,6 +46,7 @@ export default async function PayPage(props: {
         graceEndsAt: null,
       };
   const plans = Object.values(getSabiPlusPlans());
+  const prorationQuotes = userId ? await getProrationQuotesForUser(userId, { store }) : null;
   const params = await props.searchParams;
 
   return (
@@ -68,6 +70,7 @@ export default async function PayPage(props: {
           autoRenew={plusStatus.autoRenew}
           plusExpiresAt={plusStatus.plusExpiresAt ? plusStatus.plusExpiresAt.toISOString() : null}
           graceEndsAt={plusStatus.graceEndsAt ? plusStatus.graceEndsAt.toISOString() : null}
+          prorationQuotes={prorationQuotes}
           initialTxRef={firstParam(params.tx_ref)}
           initialTransactionId={firstParam(params.transaction_id)}
           initialCallbackStatus={firstParam(params.status)}

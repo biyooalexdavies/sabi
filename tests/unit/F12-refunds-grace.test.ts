@@ -171,4 +171,3 @@ describe("F12 Refunds, Cancellation & 3-Day Grace Period", () => {
     expect(events).toContain("subscription.grace_started");
   });
 });
-

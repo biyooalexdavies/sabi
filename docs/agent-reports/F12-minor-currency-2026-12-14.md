@@ -55,3 +55,4 @@
 
 ## Next Piece Proposed
 - Run `pnpm prisma migrate deploy` to rename `"amountNgn"` to `"amountMinor"` and scale existing PostgreSQL payment records into kobo (`× 100`).
+

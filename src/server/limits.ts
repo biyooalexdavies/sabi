@@ -19,4 +19,14 @@ export const F6_REWRITE_ENERGY_COST = 0;
 export const F13_FREE_DAILY_RESEARCH_LIMIT = 2;
 export const F13_MAX_NARROWING_QUESTIONS = 3;
 
+export const OCR_FREE_DAILY_LIMIT = 2;
+export const OCR_PAID_DAILY_LIMIT = 30;
+export const OCR_MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const OCR_MAX_WIDTH_PX = 2000;
+
+export const VOICE_MAX_DURATION_SECONDS = 60;
+export const VOICE_MAX_FILE_BYTES = 1 * 1024 * 1024;
+export const VOICE_FREE_DAILY_LIMIT = 2;
+export const VOICE_PAID_DAILY_LIMIT = 30;
+
 export const PRD_4_2_SHORT_FACTUAL_WORD_LIMIT = 30;

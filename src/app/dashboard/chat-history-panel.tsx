@@ -25,8 +25,8 @@ export function HistoryPanelView(props: {
   return (
     <main className={styles.chatContent}>
       <section className={styles.panelCard} aria-label="Chat history">
-        <h2 style={{ fontSize: "var(--font-size-xl)" }}>Chat history</h2>
-        <p style={{ fontSize: "var(--font-size-sm)" }}>
+        <h2 style={{ fontSize: "var(--typography-headline-small-font-size)" }}>Chat history</h2>
+        <p style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
           Past chats are stored for 90 days so you can revisit explanations before exams.
         </p>
 
@@ -35,7 +35,12 @@ export function HistoryPanelView(props: {
             Loading chat history...
           </p>
         ) : props.threads.length === 0 ? (
-          <ul style={{ marginLeft: "var(--space-4)", fontSize: "var(--font-size-sm)" }}>
+          <ul
+            style={{
+              marginLeft: "var(--space-4)",
+              fontSize: "var(--typography-body-medium-font-size)",
+            }}
+          >
             <li>[No past chats yet]</li>
             <li>Ask your first course question to start a 90-day history.</li>
           </ul>
@@ -63,7 +68,9 @@ export function HistoryPanelView(props: {
                     gap: "var(--space-2)",
                   }}
                 >
-                  <strong style={{ fontSize: "var(--font-size-sm)" }}>{thread.title}</strong>
+                  <strong style={{ fontSize: "var(--typography-body-medium-font-size)" }}>
+                    {thread.title}
+                  </strong>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
                     <span className={styles.statusChip}>
                       {thread.mode === "research" ? "Research" : "Ask"}

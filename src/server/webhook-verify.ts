@@ -24,4 +24,3 @@ export function verifyFlutterwaveWebhookSignature(params: {
   }
   return true;
 }
-

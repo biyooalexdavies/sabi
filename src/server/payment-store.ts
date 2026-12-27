@@ -125,6 +125,7 @@ export interface CreatePaymentInput {
 }
 
 export interface UpdatePaymentInput {
+  planCode?: PlanCode;
   status?: PaymentStatus;
   flwTransactionId?: string | null;
   checkoutUrl?: string | null;
@@ -161,6 +162,7 @@ export interface ActivatePlusInput {
   customerEmail: string;
   durationDays: number;
   paidAt: Date;
+  resetCycleFromPaidAt?: boolean;
 }
 
 export interface PlusActivationResult {
@@ -385,7 +387,9 @@ export function createInMemoryPaymentStore(seed?: {
         (params.userId ? usersById.get(params.userId) : null) ??
         usersByEmail.get(normalizedEmail) ??
         null;
-      const latest = findLatestExpiry(byTxRef.values(), user?.id ?? params.userId, normalizedEmail);
+      const latest = params.resetCycleFromPaidAt
+        ? null
+        : findLatestExpiry(byTxRef.values(), user?.id ?? params.userId, normalizedEmail);
       const anchor = latest && latest > params.paidAt ? latest : params.paidAt;
       const nextExpiry = addDays(anchor, params.durationDays);
       const existing = byTxRef.get(params.txRef);
@@ -464,7 +468,9 @@ async function activateUserPlusPrisma(
   const user = params.userId
     ? await prisma.user.findUnique({ where: { id: params.userId }, select: { id: true } })
     : await prisma.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
-  const latest = await findLatestExpiryPrisma(prisma, user?.id ?? params.userId, normalizedEmail);
+  const latest = params.resetCycleFromPaidAt
+    ? null
+    : await findLatestExpiryPrisma(prisma, user?.id ?? params.userId, normalizedEmail);
   const anchor = latest && latest > params.paidAt ? latest : params.paidAt;
   const nextExpiry = addDays(anchor, params.durationDays);
   await prisma.payment.update({
